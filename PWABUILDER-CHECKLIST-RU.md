@@ -5,7 +5,7 @@
 - Проверено наличие четырёх PNG-иконок: 192×192 и 512×512 для обычного и maskable вариантов.
 - Обновлена версия ссылки на manifest в `frontend/index.html`.
 - Обновлена версия shell-кэша Service Worker до `woody-shell-v073`.
-- Добавлен шаблон Digital Asset Links: `.well-known/assetlinks.json.example`.
+- Добавлен шаблон Digital Asset Links: `frontend/.well-known/assetlinks.json.example`.
 
 ## Важно: предупреждение PWABuilder про screenshots
 В исходном ZIP нет настоящих скриншотов экранов приложения. Я не добавлял выдуманные изображения и не выдавал рекламную картинку за экран приложения.
@@ -17,7 +17,7 @@
 
 ## Digital Asset Links для Android TWA
 После генерации пакета в PWABuilder получите SHA-256 fingerprint сертификата подписи. Затем:
-1. Скопируйте `.well-known/assetlinks.json.example` в `.well-known/assetlinks.json`.
+1. Скопируйте `frontend/.well-known/assetlinks.json.example` в `frontend/.well-known/assetlinks.json`.
 2. Впишите окончательный Android package ID и SHA-256 fingerprint без изменения формата.
 3. Разверните файл на Railway, чтобы он открывался по адресу:
    `https://woodyai.up.railway.app/.well-known/assetlinks.json`

@@ -46,19 +46,17 @@ class OpenAICompatibleProvider(AIProvider):
             text = text.replace(self.cfg.api_key, "***")
         return re.sub(r"(sk|gsk|xai|AIza)[A-Za-z0-9_\-*.]{6,}", "***", text)
 
-    async def complete(self, messages: list[dict[str, str]], **opts) -> str:
+    async def _post(self, payload: dict, timeout: float | None = None) -> dict:
+        """POST /chat/completions с единым разбором ошибок (ключи в сообщения не попадают)."""
         try:
-            payload = {"model": self.cfg.model, "messages": messages, "temperature": opts.get("temperature", 0.7)}
-            if opts.get("max_tokens"):
-                payload["max_tokens"] = opts["max_tokens"]
-            async with httpx.AsyncClient(timeout=opts.get("timeout") or self.cfg.timeout) as client:
+            async with httpx.AsyncClient(timeout=timeout or self.cfg.timeout) as client:
                 resp = await client.post(
                     f"{self.cfg.base_url}/chat/completions",
                     headers={"Authorization": f"Bearer {self.cfg.api_key}"},
                     json=payload,
                 )
             resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"].strip()
+            return resp.json()
         except httpx.HTTPStatusError as exc:
             # Только код ответа и код ошибки провайдера (например invalid_api_key) — без заголовков и тела.
             code = ""
@@ -76,8 +74,40 @@ class OpenAICompatibleProvider(AIProvider):
                     402: "нет средств на счёте", 429: "лимит запросов"}.get(exc.response.status_code, "")
             detail = " ".join(x for x in (str(exc.response.status_code), code, f"({hint})" if hint else "") if x)
             raise ProviderError(f"{self.name}: HTTP {detail}", exc.response.status_code) from exc
-        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             # В сообщение не попадают ключи/заголовки — только тип ошибки.
+            raise ProviderError(f"{self.name}: {type(exc).__name__}") from exc
+
+    async def complete(self, messages: list[dict[str, str]], **opts) -> str:
+        payload = {"model": self.cfg.model, "messages": messages, "temperature": opts.get("temperature", 0.7)}
+        if opts.get("max_tokens"):
+            payload["max_tokens"] = opts["max_tokens"]
+        data = await self._post(payload, opts.get("timeout"))
+        try:
+            return (data["choices"][0]["message"]["content"] or "").strip()
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderError(f"{self.name}: {type(exc).__name__}") from exc
+
+    @property
+    def is_openai(self) -> bool:
+        return "api.openai.com" in self.cfg.base_url
+
+    async def complete_message(self, messages: list[dict], tools: list[dict] | None = None, **opts) -> dict:
+        """Полное сообщение ассистента (content + tool_calls) — для режима Jarvis (function calling)."""
+        model = opts.get("model") if (opts.get("model") and self.is_openai) else self.cfg.model
+        payload: dict = {"model": model, "messages": messages}
+        # у reasoning-моделей (o1/o3/gpt-5…) температура фиксирована — не отправляем её
+        if not re.match(r"^(o\d|gpt-5)", model):
+            payload["temperature"] = opts.get("temperature", 0.5)
+        if opts.get("max_tokens"):
+            payload["max_completion_tokens" if self.is_openai else "max_tokens"] = opts["max_tokens"]
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        data = await self._post(payload, opts.get("timeout") or max(self.cfg.timeout, 90.0))
+        try:
+            return data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as exc:
             raise ProviderError(f"{self.name}: {type(exc).__name__}") from exc
 
 
@@ -97,6 +127,24 @@ class AIRouter:
         # Пробуем настроенные провайдеры как резерв: несовместимая модель вернёт
         # обычную ошибку API, после чего маршрутизатор продолжит следующий вариант.
         return list(self.providers)
+
+    async def complete_message(self, messages: list[dict], tools: list[dict] | None = None, task: str = "conversation", **opts) -> tuple[dict, str]:
+        """Как complete(), но возвращает сообщение целиком (с tool_calls). OpenAI-ключи пробуем первыми."""
+        errors: list[str] = []
+        statuses: list[int | None] = []
+        cands = sorted(self.candidates(task), key=lambda p: not getattr(p, "is_openai", False))
+        for provider in cands:
+            if not hasattr(provider, "complete_message"):
+                continue
+            try:
+                return await provider.complete_message(messages, tools, **opts), provider.name
+            except ProviderError as exc:
+                logger.warning("Провайдер недоступен (tools): %s", exc)
+                errors.append(str(exc))
+                statuses.append(exc.status)
+        err = AIUnavailable("; ".join(errors) or f"Нет настроенных провайдеров для задачи '{task}'")
+        err.quota = bool(statuses) and all(st in (402, 429) for st in statuses)
+        raise err
 
     async def complete_all(self, messages: list[dict[str, str]], task: str = "conversation", **opts) -> list[tuple[str, str]]:
         """Спрашивает ВСЕ подходящие ИИ одновременно. Возвращает [(имя, текст)] тех, кто ответил."""

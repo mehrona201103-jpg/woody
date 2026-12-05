@@ -289,3 +289,17 @@ class UserAdminState(Base):
     blocked: Mapped[bool] = mapped_column(Boolean, default=False)
     plan_access: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+# ---------------------------------------------------------------- Jarvis: задачи и напоминания
+class Task(Base):
+    """Задача / напоминание хозяина. due_at — naive UTC; notified — напоминание уже показано."""
+
+    __tablename__ = "tasks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

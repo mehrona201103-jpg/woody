@@ -110,7 +110,7 @@ const Chat = (() => {
         if (voice) { setStatus("Говорю…"); await Voice.speak(local.reply, { tone: "calm" }); }
       } else {
         const proOn = window.__plan === "pro" || window.__plan === "ultra";
-        const payload = { text, source, chat_id: chatId, image };
+        const payload = { text, source, chat_id: chatId, image, tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || "") };
         if (proOn) {
           let m = localStorage.getItem("woody_pro_mode") || "default";
           if (m === "woody_code") m = "default";
@@ -128,7 +128,8 @@ const Chat = (() => {
           if (window.__woodyOnLimit) window.__woodyOnLimit(data.reply, data.usage);
           result = data;
         } else {
-        add("woody", data.reply, !!data.error, null, true, data.ids && data.ids.WOODY);
+        const wrow = add("woody", data.reply, !!data.error, null, true, data.ids && data.ids.WOODY);
+        if (typeof Jarvis !== "undefined") Jarvis.decorate(wrow, data);
 
         Face.applyState({ ...data.state, activity: "idle" });
         result = data;
@@ -150,6 +151,30 @@ const Chat = (() => {
     return result;
   }
 
+  /** Документ (pdf/docx/xlsx/текст): сервер вынимает текст и передаёт Woody на анализ. */
+  async function sendFile(file, question) {
+    if (busy || !file) return null;
+    busy = true; controller = new AbortController(); if (onBusy) onBusy(true);
+    add("user", "📎 " + file.name + (question ? "\n" + question : ""));
+    const dots = typing(); Face.setActivity("thinking"); setStatus("читаю файл…");
+    let result = null;
+    try {
+      const fd = new FormData(); fd.append("file", file); fd.append("question", question || "");
+      if (chatId) fd.append("chat_id", chatId);
+      const data = await Api.upload("/files/analyze", fd, controller.signal);
+      dots.remove();
+      const newChat = !chatId && data.chat_id; if (data.chat_id) chatId = data.chat_id;
+      const wrow = add("woody", data.reply, !!data.error);
+      if (typeof Jarvis !== "undefined") Jarvis.decorate(wrow, data);
+      Face.applyState({ ...(data.state || {}), activity: "idle" }); result = data;
+      if (onChanged) onChanged(newChat);
+    } catch (e) {
+      dots.remove();
+      if (e.name !== "AbortError") { console.error("[Woody file]", e); add("woody", e.userMessage || "Не удалось прочитать файл.", true); }
+    } finally { busy = false; controller = null; Face.setActivity("idle"); setStatus(""); if (onBusy) onBusy(false); }
+    return result;
+  }
+
   function abort() { if (controller) controller.abort(); }
 
   function clear() { log.innerHTML = ""; empty.classList.remove("gone"); }
@@ -164,7 +189,7 @@ const Chat = (() => {
     } catch (e) { console.error("[Woody chat open]", e); add("woody", "Не удалось открыть этот чат.", true); }
   }
 
-  return { send, abort, add, setStatus, clear, newChat, open, toBottom,
+  return { send, sendFile, abort, add, setStatus, clear, newChat, open, toBottom,
            set onBusy(fn) { onBusy = fn; }, set onChanged(fn) { onChanged = fn; },
            get busy() { return busy; }, get chatId() { return chatId; } };
 })();

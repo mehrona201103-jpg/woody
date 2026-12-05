@@ -24,8 +24,8 @@ from backend.actions.device import capabilities
 from backend.config import BASE_DIR, get_settings, provider_config_problems, setup_logging
 from backend.core.ai_router import AIRouter
 from backend.core.brain import PENDING, Brain, load_emotion, split_tone
-from backend.core.billing import PLANS, FREE_LIMIT, PRICES, CURRENCY, RESET_HOURS, can_request, bump_usage, create_payment, effective_plan, remaining_requests, current_limit
-from backend.core import codegen, agent as code_agent
+from backend.core.billing import PLANS, FREE_LIMIT, RESET_HOURS, can_request, bump_usage, effective_plan, remaining_requests, current_limit
+from backend.core import codegen, agent as code_agent, jarvis
 from backend.core.admin_notify import notify_feedback, notify_payment, decide_payment, handle_update, setup_webhook, bot_token
 from backend.core import admin_panel
 from backend.database.models import Feedback, PaymentRequest, Referral, GroupRead, PushSubscription, TelegramBinding, UserAdminState
@@ -40,7 +40,7 @@ from backend.core.user_settings import UserSettings
 from backend.core.users import (AuthError, create_user, find_user_by_secret, login_email, login_google, logout as logout_session,
                                 register_email)
 from backend.database.database import SessionLocal, get_db, init_db
-from backend.database.models import ChatSession, Conversation, Group, GroupMember, GroupMessage, User
+from backend.database.models import ChatSession, Conversation, Group, GroupMember, GroupMessage, Task, User
 from backend.permissions.manager import ACTIONS, Decision, PermissionManager
 from backend.transfer.providers import PROVIDERS
 from backend.transfer.service import TransferError, TransferService
@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.7.0", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.8.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -148,6 +148,16 @@ class PaymentBody(BaseModel):
     currency: str = Field(default="TJS", max_length=8)
     method: str = Field(default="manual", max_length=20)
 
+class FeedbackBody(BaseModel):
+    text: str = Field(min_length=3, max_length=3000)
+
+
+class DonationBody(BaseModel):
+    amount: str = Field(min_length=1, max_length=20)
+    note: str = Field(default="", max_length=300)
+    receipt: str = Field(default="", max_length=6_000_000)
+
+
 class ReferralAcceptBody(BaseModel):
     accepted: bool
 
@@ -166,6 +176,7 @@ class ChatBody(BaseModel):
     image: str | None = Field(default=None, max_length=1_800_000)  # data:image/jpeg;base64,… — фото или снимок камеры
     pro_mode: str | None = Field(default=None, max_length=32)  # study|code|write|deal|agent|ghost|default
     pro_persona: str | None = Field(default=None, max_length=500)  # пользовательский характер (Pro)
+    tz: str | None = Field(default=None, max_length=64)  # IANA-пояс браузера, например Asia/Tashkent (для Jarvis)
 
 
 class TruncateBody(BaseModel):
@@ -347,7 +358,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.7.5", "build": "2026-11-27a"}
+    return {"version": "0.8.0", "build": "2026-12-06-jarvis"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -640,8 +651,13 @@ def api_usage(user: User = Depends(require_user), db: Session = Depends(get_db))
 
 
 @app.get("/api/admin/bot-status")
-async def admin_bot_status() -> dict:
-    """Проверка токена бота и webhook (без секретов)."""
+async def admin_bot_status(request: Request) -> dict:
+    """Проверка токена бота и webhook (без секретов). Только с ключом админки (заголовок X-Admin-Key)."""
+    _admin_auth(request)
+    return await _bot_status()
+
+
+async def _bot_status() -> dict:
     import os
     import httpx
     token = bot_token()
@@ -664,12 +680,13 @@ async def admin_bot_status() -> dict:
 
 
 @app.post("/api/admin/setup-webhook")
-async def admin_setup_webhook() -> dict:
+async def admin_setup_webhook(request: Request) -> dict:
+    _admin_auth(request)
     base = settings.public_base_url or ""
     if not base:
         raise HTTPException(400, {"message": "Нужен PUBLIC_BASE_URL"})
     await setup_webhook(base)
-    return await admin_bot_status()
+    return await _bot_status()
 
 
 async def _telegram_send(token: str, chat_id: str, text: str, reply_markup: dict | None = None) -> None:
@@ -875,7 +892,7 @@ async def _chat(body: ChatBody, user: User, db: Session, source: str = "text") -
         paid = effective_plan(user) in ("pro", "ultra")
         if not paid:
             pro_mode, body.pro_persona = None, None  # режимы и характер — только на платных тарифах
-        result = await brain.handle(user, body.text.strip(), source, chat.id, pro_mode=pro_mode, pro_persona=body.pro_persona, paid=paid)
+        result = await brain.handle(user, body.text.strip(), source, chat.id, pro_mode=pro_mode, pro_persona=body.pro_persona, paid=paid, tz=body.tz)
         result["chat_id"] = chat.id
         result["ids"] = dict(brain.memory.last_ids)
     bump_usage(db, user)
@@ -972,6 +989,7 @@ async def voice(body: ChatBody, user: User = Depends(require_user), db: Session 
 
 @app.post("/api/files/analyze")
 async def analyze_file(file: UploadFile = File(...), question: str = Form(default="Изучи этот файл и объясни его содержимое."),
+                       chat_id: int | None = Form(default=None),
                        user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     """Извлекает текст из документов, таблиц и исходников и передаёт Woody для анализа."""
     import io
@@ -1001,7 +1019,7 @@ async def analyze_file(file: UploadFile = File(...), question: str = Form(defaul
         raise HTTPException(422, f"Не удалось прочитать файл: {exc}") from exc
     if not content.strip(): raise HTTPException(422, "В файле не найден читаемый текст. Для сканированных PDF нужен OCR.")
     prompt = f"Проверь файл «{name}» ({len(raw)} байт). Запрос пользователя: {question.strip()[:500]}\n\nСодержимое файла:\n{content[:55000]}"
-    return await _chat(ChatBody(text=prompt), user, db, "text")
+    return await _chat(ChatBody(text=prompt, chat_id=chat_id), user, db, "text")
 
 
 @app.get("/api/history")
@@ -1289,7 +1307,7 @@ def referral_info(request: Request, user: User = Depends(require_user), db: Sess
 @app.post("/api/referrals/accept")
 def referral_accept(request: Request, body: ReferralAcceptBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     if not body.accepted: raise HTTPException(400, "Для создания ссылки нужно принять условия программы")
-    user.referral_terms_accepted = True; code = _ensure_ref_code(user, db); db.commit()
+    user.referral_terms_accepted = True; _ensure_ref_code(user, db); db.commit()
     return referral_info(request, user, db)
 
 # ------------------------------------------------------------------ permissions
@@ -1629,6 +1647,64 @@ def transfer_redeem(body: RedeemBody, db: Session = Depends(get_db)) -> dict:
     except TransferError as exc:
         raise _transfer_http_error(exc) from exc
     return {"name": user.name, "greeting": f"Приятно познакомиться, {user.name}.", "session": secret}
+
+
+# ------------------------------------------------------------------ Jarvis: статус, задачи, напоминания
+class TaskBody(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    in_minutes: float | None = Field(default=None, ge=0, le=525600)
+
+
+def _task_dict(t: Task) -> dict:
+    return {"id": t.id, "title": t.title, "done": bool(t.done), "due_at": (t.due_at.isoformat() + "Z") if t.due_at else None}
+
+
+@app.get("/api/jarvis/status")
+def jarvis_status(user: User = Depends(require_user)) -> dict:
+    return {"enabled": jarvis.enabled(router), "tools": [t["function"]["name"] for t in jarvis.tool_specs()],
+            "model": jarvis.jarvis_model() or (settings.providers[0].model if settings.providers else None),
+            "code": jarvis.code_enabled(), "openai": any(getattr(p, "is_openai", False) for p in router.providers)}
+
+
+@app.get("/api/jarvis/tasks")
+def jarvis_tasks(user: User = Depends(require_user), db: Session = Depends(get_db)) -> list[dict]:
+    rows = db.scalars(select(Task).where(Task.user_id == user.id).order_by(Task.done, Task.due_at.is_(None), Task.due_at, Task.id.desc()).limit(200)).all()
+    return [_task_dict(t) for t in rows]
+
+
+@app.post("/api/jarvis/tasks")
+def jarvis_task_add(body: TaskBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    due = (datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=body.in_minutes)) if body.in_minutes else None
+    t = Task(user_id=user.id, title=body.title.strip(), due_at=due)
+    db.add(t)
+    db.commit()
+    return _task_dict(t)
+
+
+@app.post("/api/jarvis/tasks/{task_id}/toggle")
+def jarvis_task_toggle(task_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    t = db.get(Task, task_id)
+    if t is None or t.user_id != user.id:
+        raise HTTPException(404, {"code": "no_task", "message": "Задача не найдена."})
+    t.done = not t.done
+    db.commit()
+    return _task_dict(t)
+
+
+@app.delete("/api/jarvis/tasks/{task_id}")
+def jarvis_task_delete(task_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    t = db.get(Task, task_id)
+    if t is None or t.user_id != user.id:
+        raise HTTPException(404, {"code": "no_task", "message": "Задача не найдена."})
+    db.delete(t)
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/api/jarvis/due")
+def jarvis_due(user: User = Depends(require_user), db: Session = Depends(get_db)) -> list[dict]:
+    """Сработавшие напоминания (каждое отдаётся один раз). Фронтенд опрашивает раз в 30 секунд."""
+    return [_task_dict(t) for t in jarvis.due_reminders(db, user.id)]
 
 
 # ------------------------------------------------------------------ frontend

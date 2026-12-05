@@ -507,3 +507,75 @@ body.woody-code .code-page .wface .wbrow,body.woody-code .code-page .wface .wmou
 @media(max-width:600px){.cp-exit{padding:6px 8px;font-size:11px;border-radius:9px}.cp-hero{padding-top:0;transform:translateY(-5px)}.cp-hero .face-slot{height:min(34vw,136px)}}
 
 .unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;margin-left:6px}
+
+/* =====================================================================
+   v0.8 «Ночной пульт»: глубокий синий, стекло, янтарный акцент для работы инструментов.
+   Темы переключаются атрибутом data-theme на <html> (dark | neon | light).
+   ===================================================================== */
+:root{
+  --bg:#060d24; --bg2:#040a1a; --panel:#0f1a3d; --panel2:#16245a; --line:#1d2c63; --text:#e8f0ff; --muted:#8fa0cc;
+  --cyan:#3de0ff; --amber:#ffb454; --glass:rgba(15,26,61,.62);
+}
+:root[data-theme="neon"]{--bg:#05010f;--bg2:#030008;--panel:#150a2e;--panel2:#241047;--line:#3a1d73;--text:#f3e9ff;--muted:#a58fd6;--cyan:#ff4fd8;--blue:#8b5cff;--amber:#5cffb0;--glass:rgba(21,10,46,.65)}
+:root[data-theme="light"]{--bg:#eef3ff;--bg2:#e2eafc;--panel:#ffffff;--panel2:#e7eeff;--line:#cfd9f5;--text:#0b1533;--muted:#5c6b97;--cyan:#0a84d6;--amber:#c97a00;--glass:rgba(255,255,255,.75)}
+
+html,body{background:radial-gradient(120% 70% at 50% -10%,var(--panel2) 0%,var(--bg) 58%) fixed,var(--bg)}
+.boot{background:var(--bg)}
+.chat-scroll{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+
+.topbar{background:linear-gradient(180deg,var(--bg) 40%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.topbar .title{font-weight:650;letter-spacing:.01em}
+.topbar .title small{color:var(--amber)}
+.sidebar{background:var(--bg2);border-right:1px solid var(--line)}
+.nav-item.active,.nav-item:active{background:var(--panel)}
+.nav-item svg{color:var(--cyan)}
+
+.msg.user .bub{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:20px 20px 6px 20px}
+.msg.woody .bub .rich{color:var(--text)}
+.composer{background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);box-shadow:0 6px 28px rgba(0,0,0,.3)}
+.composer:focus-within{border-color:var(--cyan);box-shadow:0 0 0 3px color-mix(in srgb,var(--cyan) 22%,transparent),0 6px 28px rgba(0,0,0,.3)}
+.composer textarea::placeholder{color:var(--muted)}
+.sheet,.modal-box{background:var(--bg)}
+.row{border-bottom-color:var(--line)}
+.sw input:checked+i{background:var(--cyan)}
+
+/* быстрые команды в пустом чате */
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:560px;margin-top:6px;padding:0 6px}
+.chips button{min-height:40px;padding:0 15px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:var(--text);font-size:14px;
+  transition:border-color .2s,transform .2s var(--spring),background .2s}
+.chips button:hover{border-color:var(--cyan)}
+.chips button:active{transform:scale(.95);background:var(--panel2)}
+
+/* что Jarvis сделал инструментами — единственный янтарный элемент ответа */
+.jv-tools{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.jv-tools span{font-size:12px;line-height:1;padding:5px 9px;border-radius:8px;color:var(--amber);border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);
+  background:color-mix(in srgb,var(--amber) 10%,transparent)}
+.jv-img{width:100%;max-width:420px;border-radius:16px;cursor:zoom-in;border:1px solid var(--line)}
+.jv-link{display:inline-block;margin-top:8px;padding:8px 14px;border-radius:12px;background:var(--cyan);color:#03233a;font-weight:600;text-decoration:none}
+
+/* задачи */
+.jv-form{display:grid;gap:10px;margin:8px 0 18px}
+.jv-form .ask-input{width:100%}
+.jv-list{display:grid;gap:8px}
+.jv-task{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.jv-task b{font-weight:550;overflow-wrap:anywhere}
+.jv-task small{display:block;color:var(--amber);margin-top:2px}
+.jv-task.done b{text-decoration:line-through;color:var(--muted)}
+.jv-check{width:28px;height:28px;border-radius:50%;border:2px solid var(--cyan);color:var(--cyan);font-weight:700;display:flex;align-items:center;justify-content:center}
+.jv-task.done .jv-check{background:var(--cyan);color:#03233a}
+.jv-del{width:30px;height:30px;font-size:22px;color:var(--muted);border-radius:50%}
+.jv-del:active{background:var(--panel2)}
+.jv-empty{color:var(--muted);line-height:1.5}
+.jv-themes{display:flex;align-items:center;gap:12px;margin-top:26px;color:var(--muted)}
+.theme-dot{width:30px;height:30px;border-radius:50%;border:2px solid var(--line)}
+.theme-dot[data-theme="dark"]{background:linear-gradient(135deg,#16245a,#060d24)}
+.theme-dot[data-theme="neon"]{background:linear-gradient(135deg,#ff4fd8,#150a2e)}
+.theme-dot[data-theme="light"]{background:linear-gradient(135deg,#fff,#cfd9f5)}
+:root[data-theme="dark"] .theme-dot[data-theme="dark"],:root[data-theme="neon"] .theme-dot[data-theme="neon"],:root[data-theme="light"] .theme-dot[data-theme="light"]{border-color:var(--cyan)}
+
+:root[data-theme="light"] .btn3d:not(.primary):not(.google){color:#0b1533;background:linear-gradient(180deg,#fff,#dfe7fb);box-shadow:inset 0 1px 0 #fff,0 3px 0 #b7c4ea,0 8px 12px rgba(30,50,120,.15)}
+:root[data-theme="light"] .brow,:root[data-theme="light"] .mouth{stroke:var(--cyan)}
+:root[data-theme="light"] .eye-white{fill:#fff;stroke:var(--line);stroke-width:2}
+
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

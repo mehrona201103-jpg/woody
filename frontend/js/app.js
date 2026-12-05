@@ -200,6 +200,7 @@
     // Push lifecycle hooks may be absent when the optional notifications module is not loaded.
     // They must never block a successful account login or app startup.
     if (typeof startNotifications === "function") startNotifications();
+    if (typeof Jarvis !== "undefined") Jarvis.start();
     api("/status").then((st) => { if (!st.providers.length) Chat.add("woody", "AI-провайдеры не настроены. Добавь AI_PROVIDER_1_* или OPENROUTER_API_KEY в Variables на сервере — и я смогу отвечать.", true); }).catch(() => {});
   }
 
@@ -235,6 +236,7 @@
     WoodyCode.close(); WoodyCode.reset(); window.__plan = "free";
     if (callApi) { try { await api("/auth/logout", { method: "POST" }); } catch (_) { /* — */ } }
     if (typeof stopNotifications === "function") stopNotifications();
+    if (typeof Jarvis !== "undefined") Jarvis.stop();
     Api.clearSession(); closeSidebar(); $("settings").classList.remove("on");
     $("app").classList.remove("active"); Chat.newChat(); History.reset(); Groups.reset(); Photos.clear();
     setTimeout(() => Auth.show(), 200);

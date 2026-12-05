@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.actions import files as files_action
 from backend.actions import messages as messages_action
+from backend.core import jarvis
 from backend.core.ai_router import AIRouter, AIUnavailable
 from backend.core.emotion import EmotionState, PARAMS, detect_events
 from backend.core.identity import IdentityService
@@ -139,7 +140,7 @@ class Brain:
             **extra,
         }
 
-    async def handle(self, user: User, text: str, source: str = "text", chat_id: int | None = None, pro_mode: str | None = None, pro_persona: str | None = None, paid: bool = False) -> dict[str, Any]:
+    async def handle(self, user: User, text: str, source: str = "text", chat_id: int | None = None, pro_mode: str | None = None, pro_persona: str | None = None, paid: bool = False, tz: str | None = None) -> dict[str, Any]:
         self.memory.chat_id = chat_id
         self.permissions = PermissionManager(self.session, user.id)
         emotion = load_emotion(self.session, user.id)
@@ -220,8 +221,25 @@ class Brain:
         if not history or history[-1]["content"] != text:
             history.append({"role": "user", "content": text})
 
+        extra: dict[str, Any] = {}
         try:
-            reply, provider = await self.router.complete([{"role": "system", "content": system}, *history])
+            messages = [{"role": "system", "content": system}, *history]
+            jr = None
+            if jarvis.enabled(self.router):
+                try:
+                    jr = await jarvis.run(self.router, self.session, user, messages, tz=tz or "UTC")
+                except AIUnavailable as exc:  # провайдер без tool-calling — отвечаем обычным способом
+                    logger.warning("Jarvis недоступен, обычный ответ: %s", exc)
+            if jr is not None:
+                reply, provider = jr.reply, jr.provider
+                if jr.actions:
+                    extra["actions"] = jr.actions
+                if jr.images:
+                    extra["images"] = jr.images
+                if jr.tools_used:
+                    extra["tools"] = jr.tools_used
+            else:
+                reply, provider = await self.router.complete(messages)
             emotion.apply("helped_user")
             emotion.apply("task_success")
         except AIUnavailable as exc:
@@ -241,12 +259,12 @@ class Brain:
             return self._result(msg, emotion, face="confused", error="ai_unavailable")
 
         reply, tone = split_tone(reply)
-        if (pro_mode or "") != "ghost" and cacheable(text, reply) and UserSettings(self.session, user.id).get("learn_from_chats"):
+        if (pro_mode or "") != "ghost" and not extra.get("tools") and cacheable(text, reply) and UserSettings(self.session, user.id).get("learn_from_chats"):
             mind.remember(text, reply, "AI")  # Woody запоминает то, чего не знал
         emotion.decay(0.05)
         save_emotion(self.session, user.id, emotion)
         self.memory.add_message(user.id, "WOODY", reply, source)
-        return self._result(reply, emotion, provider=provider, tone=tone or "calm", face=TONE_FACE.get(tone or "", emotion.face_state()))
+        return self._result(reply, emotion, provider=provider, tone=tone or "calm", face=TONE_FACE.get(tone or "", emotion.face_state()), **extra)
 
     # --- действия -----------------------------------------------------------------
 
