@@ -46,12 +46,12 @@ class OpenAICompatibleProvider(AIProvider):
             text = text.replace(self.cfg.api_key, "***")
         return re.sub(r"(sk|gsk|xai|AIza)[A-Za-z0-9_\-*.]{6,}", "***", text)
 
-    async def _post(self, payload: dict, timeout: float | None = None) -> dict:
+    async def _post(self, payload: dict, timeout: float | None = None, path: str = "/chat/completions") -> dict:
         """POST /chat/completions с единым разбором ошибок (ключи в сообщения не попадают)."""
         try:
             async with httpx.AsyncClient(timeout=timeout or self.cfg.timeout) as client:
                 resp = await client.post(
-                    f"{self.cfg.base_url}/chat/completions",
+                    f"{self.cfg.base_url}{path}",
                     headers={"Authorization": f"Bearer {self.cfg.api_key}"},
                     json=payload,
                 )
@@ -87,6 +87,10 @@ class OpenAICompatibleProvider(AIProvider):
             return (data["choices"][0]["message"]["content"] or "").strip()
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderError(f"{self.name}: {type(exc).__name__}") from exc
+
+    async def responses(self, payload: dict, timeout: float | None = None) -> dict:
+        """OpenAI Responses API (/responses) — для новых моделей (gpt-6.x и др.)."""
+        return await self._post(payload, timeout or max(self.cfg.timeout, 120.0), "/responses")
 
     @property
     def is_openai(self) -> bool:
@@ -145,6 +149,19 @@ class AIRouter:
         err = AIUnavailable("; ".join(errors) or f"Нет настроенных провайдеров для задачи '{task}'")
         err.quota = bool(statuses) and all(st in (402, 429) for st in statuses)
         raise err
+
+    async def responses(self, payload: dict) -> tuple[dict, str]:
+        """Responses API только на ключах OpenAI. При сбое — AIUnavailable (вызывающий код откатится на chat/completions)."""
+        errors: list[str] = []
+        for provider in self.providers:
+            if not getattr(provider, "is_openai", False):
+                continue
+            try:
+                return await provider.responses(payload), provider.name
+            except ProviderError as exc:
+                logger.warning("Responses API недоступен: %s", exc)
+                errors.append(str(exc))
+        raise AIUnavailable("; ".join(errors) or "Нет ключа OpenAI для Responses API")
 
     async def complete_all(self, messages: list[dict[str, str]], task: str = "conversation", **opts) -> list[tuple[str, str]]:
         """Спрашивает ВСЕ подходящие ИИ одновременно. Возвращает [(имя, текст)] тех, кто ответил."""

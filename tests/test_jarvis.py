@@ -54,3 +54,23 @@ def test_run_loop_executes_tool_then_answers():
 def test_ssrf_guard_blocks_local_addresses():
     assert not asyncio.run(jarvis._public_host("127.0.0.1"))
     assert not asyncio.run(jarvis._public_host("169.254.169.254"))
+
+
+def test_responses_mode_runs_tool_and_uses_previous_response_id(monkeypatch):
+    monkeypatch.setenv("JARVIS_API", "responses")
+    monkeypatch.setenv("JARVIS_MODEL", "gpt-6.2-astra")
+    sent = []
+
+    class FakeRouter:
+        providers = [object()]
+
+        async def responses(self, payload):
+            sent.append(payload)
+            if len(sent) == 1:
+                return {"id": "r1", "output": [{"type": "function_call", "call_id": "c1", "name": "calculate", "arguments": '{"expression":"2+2"}'}]}, "openai"
+            return {"id": "r2", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Четыре."}]}]}, "openai"
+
+    res = asyncio.run(jarvis.run(FakeRouter(), None, None, [{"role": "system", "content": "s"}, {"role": "user", "content": "2+2"}]))
+    assert res.reply == "Четыре." and res.tools_used == ["calculate"]
+    assert sent[0]["model"] == "gpt-6.2-astra" and sent[0]["tools"][0]["name"]
+    assert sent[1]["previous_response_id"] == "r1" and sent[1]["input"][0]["type"] == "function_call_output"

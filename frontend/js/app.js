@@ -42,7 +42,14 @@
     $("v-mic").classList.add("on"); caption("");
     switchMode("voice");
     startCamera("auto");
-    try {
+    let liveOn = false;
+    if (settings.live_voice && window.__liveOK) {   // OpenAI Live по WebRTC; не вышло — обычный голосовой режим
+      try {
+        await Live.start({ onSpeaking: (sp) => { ui(!sp); if (!sp && !Chat.busy) Chat.setStatus("Слушаю…"); }, onEnd: () => { if (voiceOn) caption("Живой голос отключился. Нажми микрофон, чтобы продолжить."); } });
+        liveOn = true; Face.setActivity("listening"); Chat.setStatus("Слушаю…"); ui(true);
+      } catch (err) { caption(err.message + " Включаю обычный режим."); }
+    }
+    if (!liveOn) try {
       await Voice.startConversation({
         onInterim: (t) => { clearTimeout(voiceFinalTimer); pendingVoiceText = ""; caption(t); },
         // Дожидаемся двух секунд тишины после последнего распознанного фрагмента.
@@ -56,12 +63,12 @@
         onError: (code) => { caption(code === "nomic" ? "Микрофон не найден. Можно писать в чат." : code === "network" ? "Распознаванию речи нужен интернет. Проверь соединение и нажми микрофон." : "Нет доступа к микрофону. Разреши его в настройках сайта и нажми кнопку микрофона."); $("v-mic").classList.remove("on"); },
       });
     } catch (err) { caption(err.message); $("v-mic").classList.remove("on"); }
-    if (greeting && voiceOn) { Voice.pause(); Face.setEmotion("happy"); await Voice.speak(greeting, { tone: "joy" }); if (voiceOn && !micMuted) Voice.resume(); }
+    if (greeting && voiceOn && !liveOn) { Voice.pause(); Face.setEmotion("happy"); await Voice.speak(greeting, { tone: "joy" }); if (voiceOn && !micMuted) Voice.resume(); }
   }
 
   async function exitVoice() {
     if (!voiceOn && mode !== "voice") return;
-    voiceOn = false; clearTimeout(voiceFinalTimer); pendingVoiceText = ""; Voice.stopConversation(); Voice.stopSpeaking(); Chat.abort(); stopCamera();
+    voiceOn = false; Live.stop(); clearTimeout(voiceFinalTimer); pendingVoiceText = ""; Voice.stopConversation(); Voice.stopSpeaking(); Chat.abort(); stopCamera();
     ui(false); Face.setActivity("idle"); Chat.setStatus(""); caption("");
     switchMode("chat");
   }
@@ -87,6 +94,7 @@
     if (!micMuted) Voice.resume();
   };
   $("v-mic").onclick = async () => {
+    if (Live.active) { micMuted = !micMuted; $("v-mic").classList.toggle("on", !micMuted); Live.mute(micMuted); Chat.setStatus(micMuted ? "Микрофон выключен" : "Слушаю…"); return; }
     if (!Voice.active) {   // слух не работал (отказ или ошибка) — запускаем заново, после разрешения микрофон включается сам
       const b = $("v-mic"); b.disabled = true;
       try { micMuted = false; voiceOn = true; await Voice.restart(); b.classList.add("on"); caption(""); Chat.setStatus("Слушаю…"); }
@@ -240,7 +248,7 @@
   }
 
   async function logout(callApi) {
-    voiceOn = false; Voice.stopConversation(); Voice.stopSpeaking(); stopCamera(); Chat.abort();
+    voiceOn = false; Live.stop(); Voice.stopConversation(); Voice.stopSpeaking(); stopCamera(); Chat.abort();
     WoodyCode.close(); WoodyCode.reset(); window.__plan = "free";
     if (callApi) { try { await api("/auth/logout", { method: "POST" }); } catch (_) { /* — */ } }
     if (typeof stopNotifications === "function") stopNotifications();
@@ -345,6 +353,7 @@
       // --- Голос
       body.append(section("Голос"));
       body.append(toggleRow("Отвечать голосом", "voice_replies", (on) => Voice.setVoiceReplies(on)));
+      if (window.__liveOK) body.append(toggleRow("Живой голос OpenAI (Live)", "live_voice"), note("Разговор в голосовом режиме идёт напрямую с OpenAI Live по WebRTC: быстрее и естественнее. Если не запустится, включится обычный режим."));
       const eng = h("input", { type: "checkbox", checked: settings.voice_engine !== "natural" });
       const vsel = h("select");
       const vrow = h("div", { className: "row" }, h("span", { textContent: "Тембр" }), vsel);

@@ -163,6 +163,7 @@ const Jarvis = (() => {
   let bound = false;
   function start() {
     if (!bound) { bindPanel(); bound = true; }
+    Api.request("/jarvis/status").then((st) => { window.__liveOK = !!st.live; }).catch(() => { window.__liveOK = false; });
     if (started) return; started = true;
     poll(); timer = setInterval(poll, 30000);
   }

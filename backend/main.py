@@ -213,6 +213,7 @@ class SettingsBody(BaseModel):
     voice_replies: bool | None = None
     always_on_camera: bool | None = None
     learn_from_chats: bool | None = None
+    live_voice: bool | None = None
     voice_engine: str | None = None
     voice_name: str | None = None
     currency: str | None = None
@@ -1482,7 +1483,8 @@ async def dictation_transcribe(file: UploadFile = File(...), user: User = Depend
 def _tts_target() -> tuple[str, str] | None:
     base, key = settings.tts_base_url, settings.tts_api_key
     if not (base and key) and router.providers:
-        first = router.providers[0]
+        # живой голос — это /audio/speech OpenAI: берём ключ OpenAI, где бы он ни стоял в списке (1, 2, 3…)
+        first = next((p for p in router.providers if getattr(p, "is_openai", False)), router.providers[0])
         cfg = getattr(first, "cfg", None)
         if cfg is not None:
             base, key = base or cfg.base_url, key or cfg.api_key
@@ -1663,7 +1665,36 @@ def _task_dict(t: Task) -> dict:
 def jarvis_status(user: User = Depends(require_user)) -> dict:
     return {"enabled": jarvis.enabled(router), "tools": [t["function"]["name"] for t in jarvis.tool_specs()],
             "model": jarvis.jarvis_model() or (settings.providers[0].model if settings.providers else None),
-            "code": jarvis.code_enabled(), "openai": any(getattr(p, "is_openai", False) for p in router.providers)}
+            "code": jarvis.code_enabled(), "live": jarvis.live_enabled() and any(getattr(p, "is_openai", False) for p in router.providers), "openai": any(getattr(p, "is_openai", False) for p in router.providers)}
+
+
+class LiveBody(BaseModel):
+    sdp: str = Field(min_length=20, max_length=200_000)
+
+
+@app.post("/api/live/session")
+async def live_session(body: LiveBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    """Проксирует WebRTC-предложение браузера в OpenAI Live и возвращает SDP-ответ. Ключ остаётся на сервере."""
+    prov = next((p for p in router.providers if getattr(p, "is_openai", False)), None)
+    if not jarvis.live_enabled() or prov is None:
+        raise HTTPException(503, {"code": "live_off", "message": "Живой голос не настроен: нужен ключ OpenAI."})
+    ok, usage = can_request(user, db)
+    if not ok:
+        raise HTTPException(429, {"code": "limit_exceeded", "message": "Лимит запросов закончился."})
+    payload = {"session": jarvis.live_session_config(user.name), "transport": {"type": "webrtc", "sdp": body.sdp}}
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(f"{prov.cfg.base_url}/live/sessions", json=payload, headers={"Authorization": f"Bearer {prov.cfg.api_key}"})
+        resp.raise_for_status()
+        answer = resp.json()["transport"]["sdp"]
+    except httpx.HTTPStatusError as exc:
+        logger.warning("OpenAI Live: HTTP %s", exc.response.status_code)
+        raise HTTPException(502, {"code": "live_failed", "message": f"OpenAI Live не принял сессию (HTTP {exc.response.status_code}). Проверь доступ ключа к модели."}) from exc
+    except (httpx.HTTPError, KeyError, ValueError) as exc:
+        logger.warning("OpenAI Live: %s", type(exc).__name__)
+        raise HTTPException(502, {"code": "live_failed", "message": "OpenAI Live сейчас недоступен."}) from exc
+    bump_usage(db, user)
+    return {"sdp": answer}
 
 
 @app.get("/api/jarvis/tasks")

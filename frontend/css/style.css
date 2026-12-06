@@ -657,3 +657,61 @@ html,body{background:radial-gradient(120% 70% at 50% -10%,var(--panel2) 0%,var(-
 #update-btn{min-height:40px;padding:0 16px;border-radius:12px;background:var(--cyan);color:#03233a;font-weight:700;flex:none;transition:transform .2s var(--spring)}
 #update-btn:active{transform:scale(.94)}
 #update-btn:disabled{opacity:.7}
+
+/* =====================================================================
+   v0.10: анимированные ответы во всех режимах (чат, голос, Woody Code)
+   ===================================================================== */
+/* слова проявляются по очереди */
+.w{opacity:0;display:inline-block;transform:translateY(5px);filter:blur(3px);animation:wordin .42s var(--ease) forwards}
+@keyframes wordin{to{opacity:1;transform:none;filter:none}}
+
+/* «думаю»: бегущий блик по тексту и живая рамка пузыря */
+.think-current{background:linear-gradient(90deg,var(--muted) 0%,var(--text) 45%,var(--muted) 90%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;
+  color:transparent;-webkit-text-fill-color:transparent;animation:shimmer 1.8s linear infinite}
+@keyframes shimmer{to{background-position:-220% 0}}
+.think-bub{position:relative;overflow:hidden}
+.think-bub::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:40%;background:linear-gradient(90deg,transparent,var(--cyan),transparent);animation:sweep 1.5s ease-in-out infinite}
+@keyframes sweep{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
+.typing i{background:var(--cyan)}
+
+/* аватар Woody в чате оживает, пока он думает или говорит */
+.msg.woody .mini-av{transition:transform .3s var(--spring)}
+body.is-thinking .msg.woody:last-child .mini-av{animation:bob 1.1s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-3px) scale(1.06)}}
+
+/* голосовой режим: волна под лицом — слушает (медленная), говорит (быстрая), думает (мерцает) */
+.vwave{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);display:flex;align-items:flex-end;gap:6px;height:44px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:1}
+.vwave i{width:6px;height:100%;border-radius:4px;background:var(--cyan);transform:scaleY(.12);transform-origin:bottom}
+.stage.listening .vwave,body.is-talking .vwave,body.is-thinking #voice-view .vwave{opacity:1}
+.stage.listening .vwave i{animation:wave 1.8s ease-in-out infinite;opacity:.55}
+body.is-talking .vwave i{animation:wave .7s ease-in-out infinite;opacity:1;background:linear-gradient(180deg,var(--cyan),var(--blue))}
+body.is-thinking:not(.is-talking) #voice-view .vwave i{animation:think 1.2s ease-in-out infinite;background:var(--amber)}
+.vwave i:nth-child(1){animation-delay:0s!important}.vwave i:nth-child(2){animation-delay:.12s!important}.vwave i:nth-child(3){animation-delay:.24s!important}
+.vwave i:nth-child(4){animation-delay:.36s!important}.vwave i:nth-child(5){animation-delay:.24s!important}.vwave i:nth-child(6){animation-delay:.12s!important}.vwave i:nth-child(7){animation-delay:0s!important}
+@keyframes wave{0%,100%{transform:scaleY(.14)}50%{transform:scaleY(1)}}
+@keyframes think{0%,100%{transform:scaleY(.14);opacity:.4}50%{transform:scaleY(.4);opacity:1}}
+body.is-talking #stage .glow{animation:glowp 1.2s ease-in-out infinite}
+@keyframes glowp{50%{transform:scale(1.08);opacity:.9}}
+
+/* Woody Code: строки появляются по очереди, пока агент работает — бегущая линия и мигающий курсор */
+.cp-line{animation:rise .32s var(--ease) both}
+.cp-out{animation:none}
+.cp-working .cp-term::before{content:"";position:sticky;top:-8px;display:block;height:2px;margin:-8px -16px 8px;
+  background:linear-gradient(90deg,transparent,#ff5c5c,transparent);background-size:40% 100%;background-repeat:no-repeat;animation:codebar 1.3s linear infinite;z-index:2}
+@keyframes codebar{from{background-position:-40% 0}to{background-position:140% 0}}
+.cp-working #cp-ta::placeholder{color:#ff5c5c}
+.cp-working .cp-input{border-color:#ff5c5c;animation:codepulse 1.6s ease-in-out infinite}
+@keyframes codepulse{50%{box-shadow:0 0 0 4px rgba(255,92,92,.18)}}
+.cp-line .st{display:inline-block;width:14px;text-align:center;font-weight:700}
+.st-ok{color:var(--ok)}.st-warn{color:#ffd479}.st-err{color:#ff7b7b}.st-plan{color:var(--cyan)}
+
+/* общая полировка */
+.msg.user{animation:popr .34s var(--ease) both}
+@keyframes popr{from{opacity:0;transform:translateX(14px) scale(.97)}to{opacity:1;transform:none}}
+.msg.woody:not(.thinking-row){animation:popl .38s var(--ease) both}
+@keyframes popl{from{opacity:0;transform:translateX(-10px) scale(.98)}to{opacity:1;transform:none}}
+.round.send:not(:disabled){animation:sendready .5s var(--spring)}
+@keyframes sendready{from{transform:scale(.8)}to{transform:none}}
+.nav-item,.set-item,.chips button,.btn3d{will-change:transform}
+::selection{background:color-mix(in srgb,var(--cyan) 35%,transparent)}
+@media (prefers-reduced-motion:reduce){.w{opacity:1;transform:none;filter:none}}

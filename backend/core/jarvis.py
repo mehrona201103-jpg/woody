@@ -54,7 +54,41 @@ def enabled(router: AIRouter) -> bool:
     return bool(router.providers)
 
 
+# ------------------------------------------------------------------ OpenAI Live (голос по WebRTC)
+LIVE_DEFAULT_VOICE = "voice_6b150c86a830819189835ac57691b519"
+
+
+def live_enabled() -> bool:
+    return os.getenv("LIVE_ENABLED", "1").strip().lower() not in ("0", "false", "no")
+
+
+def live_session_config(user_name: str = "") -> dict[str, Any]:
+    """Сессия для POST /v1/live/sessions. Рассуждения и поиск делегируются модели Responses (gpt-6.2-astra)."""
+    who = f" Хозяина зовут {user_name}." if user_name else ""
+    instructions = os.getenv("LIVE_INSTRUCTIONS", "").strip() or (
+        "Ты Woody, голосовой ассистент-мажордом в духе Jarvis. Говори по-русски, живо, коротко, как человек в разговоре: "
+        "одна-две фразы, без списков и без «как ИИ». Женский, спокойный, ровный голос среднего тона и умеренной скорости." + who)
+    return {
+        "model": os.getenv("LIVE_MODEL", "gpt-live-1.1").strip(),
+        "instructions": instructions,
+        "audio": {"output": {"voice": {"id": os.getenv("LIVE_VOICE_ID", LIVE_DEFAULT_VOICE).strip()}}},
+        "delegation": {"type": "responses", "responses": {
+            "parallel_tool_calls": False,
+            "model": os.getenv("LIVE_DELEGATE_MODEL", "").strip() or os.getenv("JARVIS_MODEL", "").strip() or "gpt-6.2-astra",
+            "reasoning": {"effort": os.getenv("LIVE_REASONING", "medium").strip()},
+            "tools": [{"type": "web_search"}]}},
+    }
+
+
+def responses_mode() -> bool:
+    """JARVIS_API=responses — основной мозг идёт через OpenAI Responses API (модель из JARVIS_MODEL)."""
+    return os.getenv("JARVIS_API", "chat").strip().lower() == "responses" and bool(os.getenv("JARVIS_MODEL", "").strip())
+
+
 def jarvis_model() -> str | None:
+    """Модель для chat/completions. В режиме Responses здесь резервная (JARVIS_FALLBACK_MODEL), основная — в responses_loop."""
+    if responses_mode():
+        return os.getenv("JARVIS_FALLBACK_MODEL", "").strip() or None
     return os.getenv("JARVIS_MODEL", "").strip() or None
 
 
@@ -442,11 +476,82 @@ JARVIS_RULES = (
 )
 
 
+def _responses_tools() -> list[dict]:
+    return [{"type": "function", "name": t["function"]["name"], "description": t["function"]["description"],
+             "parameters": t["function"]["parameters"]} for t in tool_specs()]
+
+
+def _response_text(resp: dict) -> str:
+    out = []
+    for item in resp.get("output") or []:
+        if item.get("type") == "message":
+            for part in item.get("content") or []:
+                if part.get("type") == "output_text":
+                    out.append(part.get("text") or "")
+    return "".join(out).strip()
+
+
+async def responses_loop(ctx: Ctx, messages: list[dict]) -> JarvisResult:
+    """Цикл инструментов через Responses API: состояние ведёт OpenAI (store=true + previous_response_id)."""
+    instructions = "\n\n".join(m["content"] for m in messages if m["role"] == "system" and isinstance(m["content"], str))
+    items: list[dict] = [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] in ("user", "assistant")]
+    base: dict[str, Any] = {
+        "model": os.getenv("JARVIS_MODEL", "").strip(), "instructions": instructions, "tools": _responses_tools(), "store": True,
+        "reasoning": {"effort": os.getenv("JARVIS_REASONING", "medium").strip(), "summary": "auto"},
+        "text": {"format": {"type": "text"}, "verbosity": os.getenv("JARVIS_VERBOSITY", "medium").strip()},
+    }
+    prev: str | None = None
+    provider = "?"
+    for step in range(MAX_STEPS):
+        payload = dict(base, input=items)
+        if step == MAX_STEPS - 1:
+            payload["tool_choice"] = "none"
+        if prev:
+            payload["previous_response_id"] = prev
+        resp, provider = await ctx.router.responses(payload)
+        calls = [i for i in resp.get("output") or [] if i.get("type") == "function_call"]
+        if not calls or step == MAX_STEPS - 1:
+            return JarvisResult(_response_text(resp) or "Готово.", provider, ctx.actions, ctx.images, ctx.tools_used)
+        prev = resp.get("id")
+        items = []
+        for call in calls:
+            result = await _exec_tool(ctx, call["name"], call.get("arguments"))
+            items.append({"type": "function_call_output", "call_id": call["call_id"], "output": _clip(str(result))})
+    raise AIUnavailable("responses loop")
+
+
+async def _exec_tool(ctx: Ctx, name: str, raw_args: str | None) -> str:
+    try:
+        args = json.loads(raw_args or "{}")
+        if not isinstance(args, dict):
+            raise ValueError("arguments")
+    except ValueError:
+        args = {}
+    entry = TOOLS.get(name)
+    if entry is None or (name == "run_python" and not code_enabled()):
+        return f"Неизвестный инструмент {name}."
+    ctx.tools_used.append(name)
+    try:
+        return await asyncio.wait_for(entry[1](ctx, **args), timeout=60)
+    except TypeError as exc:
+        return f"Неверные аргументы: {exc}"
+    except Exception as exc:  # noqa: BLE001 — сбой инструмента не должен ронять ответ
+        logger.warning("Инструмент %s упал: %s", name, type(exc).__name__)
+        ctx.session.rollback()
+        return f"Ошибка инструмента: {type(exc).__name__}"
+
+
 async def run(router: AIRouter, session: Session, user: User, messages: list[dict], tz: str = "UTC", task: str = "conversation") -> JarvisResult:
     ctx = Ctx(session, user, router, tz or "UTC")
     msgs = [dict(m) for m in messages]
     if msgs and msgs[0]["role"] == "system":
         msgs[0]["content"] += f"\n\n{JARVIS_RULES}\nСейчас у хозяина: {ctx.now_local():%d.%m.%Y %H:%M} ({ctx.tz})."
+    if responses_mode():
+        try:
+            return await responses_loop(ctx, msgs)
+        except AIUnavailable as exc:   # модель недоступна на ключе — откат на chat/completions
+            logger.warning("Responses API не сработал, откат на chat/completions: %s", exc)
+            ctx.actions.clear(); ctx.images.clear(); ctx.tools_used.clear()
     specs = tool_specs()
     provider = "?"
     for step in range(MAX_STEPS):
@@ -457,26 +562,7 @@ async def run(router: AIRouter, session: Session, user: User, messages: list[dic
             return JarvisResult((msg.get("content") or "").strip() or "Готово.", provider, ctx.actions, ctx.images, ctx.tools_used)
         msgs.append({"role": "assistant", "content": msg.get("content") or None, "tool_calls": calls})
         for call in calls:
-            name = call["function"]["name"]
-            try:
-                args = json.loads(call["function"].get("arguments") or "{}")
-                if not isinstance(args, dict):
-                    raise ValueError("arguments")
-            except ValueError:
-                args = {}
-            entry = TOOLS.get(name)
-            if entry is None:
-                result = f"Неизвестный инструмент {name}."
-            else:
-                ctx.tools_used.append(name)
-                try:
-                    result = await asyncio.wait_for(entry[1](ctx, **args), timeout=60)
-                except TypeError as exc:
-                    result = f"Неверные аргументы: {exc}"
-                except Exception as exc:  # noqa: BLE001 — любой сбой инструмента не должен ронять ответ
-                    logger.warning("Инструмент %s упал: %s", name, type(exc).__name__)
-                    ctx.session.rollback()
-                    result = f"Ошибка инструмента: {type(exc).__name__}"
+            result = await _exec_tool(ctx, call["function"]["name"], call["function"].get("arguments"))
             msgs.append({"role": "tool", "tool_call_id": call["id"], "content": _clip(str(result))})
     raise AIUnavailable("jarvis loop")  # недостижимо, но явно
 

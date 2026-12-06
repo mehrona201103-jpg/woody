@@ -14,6 +14,7 @@ DEFAULTS: dict[str, bool | str] = {
     "voice_replies": True,
     "always_on_camera": True,
     "learn_from_chats": True,
+    "live_voice": False,  # живой голос OpenAI Live (WebRTC); выключен по умолчанию
     "voice_engine": "browser",  # browser — голос браузера (временно), natural — живой голос провайдера
     "voice_name": "coral",
     "currency": "TJS",

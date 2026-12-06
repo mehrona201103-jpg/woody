@@ -28,7 +28,7 @@ const Chat = (() => {
     if (image) { const img = document.createElement("img"); img.src = image; img.alt = "Фото"; bub.appendChild(img); }
     if (text) {
       const body = document.createElement("div"); body.className = "rich";
-      if (role === "woody" && !error) body.innerHTML = Rich.render(text); else body.textContent = text;
+      if (role === "woody" && !error) { body.innerHTML = Rich.render(text); if (animate && typeof Anim !== "undefined") Anim.reveal(body); } else body.textContent = text;
       bub.appendChild(body);
     }
     if (text && !error) {

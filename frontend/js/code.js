@@ -46,7 +46,7 @@ const WoodyCode = (() => {
   async function submit(text) {
     text = text.trim(); if (!text || busy) return;
     if (/^\/new\b/i.test(text)) { newProject = true; line("Новый проект: прошлый забыл. Опиши задачу.", "dim"); return; }
-    busy = true; run.disabled = true;
+    busy = true; run.disabled = true; page.classList.add("cp-working");
     line('<span class="red">&gt;</span> ' + esc(text), "cp-user");
     Face.setActivity("thinking");
     let spin = null;
@@ -74,7 +74,7 @@ const WoodyCode = (() => {
       }
       spin.remove(); spin = null;
       if (!result) { line("Слишком долго. Попробуй упростить задачу.", "cp-err"); return; }
-      if (result.reply) line(Rich.render(result.reply), "cp-out rich");
+      if (result.reply) { const o = line(Rich.render(result.reply), "cp-out rich"); if (typeof Anim !== "undefined") Anim.reveal(o); }
       if (result.file) { fileCard(result.file); Face.setEmotion("happy"); }
       else if (result.chat) Face.setEmotion("happy");
       if (result.edited && !result.chat) line("Проект дорабатывается. Новая задача — «/new».", "dim");
@@ -82,7 +82,7 @@ const WoodyCode = (() => {
       if (spin) spin.remove();
       if (e.code !== "auth") line((e.code === "need_ultra" ? "Woody Code доступен на тарифе Ultra." : e.userMessage || "Не удалось подключиться к Woody."), "cp-err");
       Face.setEmotion("confused");
-    } finally { busy = false; Face.setActivity("idle"); run.disabled = !ta.value.trim(); }
+    } finally { busy = false; page.classList.remove("cp-working"); Face.setActivity("idle"); run.disabled = !ta.value.trim(); }
   }
 
   ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 160) + "px"; run.disabled = busy || !ta.value.trim(); };
