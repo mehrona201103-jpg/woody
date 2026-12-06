@@ -17,13 +17,27 @@ const WoodyCode = (() => {
   }
   function open(exitCb) {
     onExit = exitCb; document.body.classList.add("woody-code");
-    page.classList.add("on"); Face.mount($("cp-face")); Face.setEmotion("neutral");
+    page.classList.add("on", "cp-enter", "cp-evil");
+    // огненный фон
+    if (!$("cp-fire")) {
+      const fire = document.createElement("div"); fire.id = "cp-fire"; fire.className = "cp-fire"; page.prepend(fire);
+    }
+    // злой Woody
+    const slot = $("cp-face");
+    if (slot && typeof Avatars !== "undefined") {
+      slot.innerHTML = Avatars.woodyEvil("big");
+    }
+    if (typeof Face !== "undefined") {
+      try { Face.mount(slot); Face.setEmotion("angry"); } catch (_) {}
+    }
     if (!started) { started = true; welcome(); }
-    setTimeout(() => ta.focus(), 350);
+    setTimeout(() => { page.classList.remove("cp-enter"); ta.focus(); }, 700);
   }
   function close() {
-    page.classList.remove("on"); document.body.classList.remove("woody-code");
-    Face.setActivity("idle"); if (onExit) onExit();
+    page.classList.remove("on", "cp-enter", "cp-evil", "cp-working");
+    document.body.classList.remove("woody-code");
+    if (typeof Face !== "undefined") { try { Face.setEmotion("neutral"); Face.setActivity("idle"); } catch (_) {} }
+    if (onExit) onExit();
   }
   function reset() { term.innerHTML = ""; started = false; }
 

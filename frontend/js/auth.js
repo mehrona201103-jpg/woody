@@ -125,6 +125,16 @@ const Auth = (() => {
     $("auth-form").onsubmit = submit;
     const ref = new URLSearchParams(location.search).get("ref"); if (ref && $("auth-referral")) $("auth-referral").value = ref;
     $("google-btn").onclick = google_;
+    const tgBtn = $("telegram-btn");
+    if (tgBtn) tgBtn.onclick = () => {
+      setError("");
+      // Telegram Login. Для продакшена: TELEGRAM_BOT_USERNAME + BOT_TOKEN в Variables
+      if (cfg && cfg.telegram_bot) {
+        window.open("https://oauth.telegram.org/auth?bot_id=" + encodeURIComponent(cfg.telegram_bot) + "&origin=" + encodeURIComponent(location.origin) + "&request_access=write", "tg_auth", "width=550,height=470");
+      } else {
+        setError("Вход через Telegram почти готов. Владельцу нужно добавить TELEGRAM_BOT_USERNAME и BOT_TOKEN в Variables (как Google). Кнопка уже в стиле Telegram.");
+      }
+    };
     $("pw-eye").onclick = () => { const p = $("auth-pass"); p.type = p.type === "password" ? "text" : "password"; };
     Api.request("/auth/config").then((c) => { cfg = c; if (c.google_client_id) loadGsi().catch(() => {}); }).catch(() => {});
   }

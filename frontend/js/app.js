@@ -894,3 +894,37 @@
 
   boot();
 })();
+
+/* ===== v0.11: плавающие глазки (симуляция always-on помощника) ===== */
+(function floatEyes() {
+  const el = document.getElementById("float-eyes");
+  if (!el || typeof Avatars === "undefined") return;
+  el.innerHTML = Avatars.woody("sm");
+  el.onclick = () => {
+    el.classList.remove("show");
+    document.body.classList.remove("float-mode");
+    // вернуть в чат
+    const chat = document.getElementById("chat-view");
+    if (chat) chat.classList.add("active");
+  };
+  // Когда вкладка скрыта — показать глазки (голосовой режим подразумевается)
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      el.classList.add("show");
+      document.body.classList.add("float-mode");
+    } else {
+      // не скрываем сразу — пользователь может хотеть оставить
+    }
+  });
+  // На ПК: при потере фокуса окна тоже
+  window.addEventListener("blur", () => {
+    if (!document.hidden) {
+      setTimeout(() => {
+        if (!document.hasFocus()) {
+          el.classList.add("show");
+          document.body.classList.add("float-mode");
+        }
+      }, 400);
+    }
+  });
+})();

@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.8.1", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.11.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -359,7 +359,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.8.1", "build": "2026-12-06b"}
+    return {"version": "0.11.0", "build": "2026-12-07"}
 
 
 # ------------------------------------------------------------------ веб-админка

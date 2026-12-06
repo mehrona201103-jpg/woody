@@ -91,9 +91,24 @@ const Jarvis = (() => {
     if (!row || !data) return;
     const bub = row.querySelector(".bub");
     (data.images || []).forEach((src) => {
-      const img = document.createElement("img"); img.className = "jv-img"; img.alt = "Картинка от Woody"; img.src = src;
+      const card = document.createElement("div"); card.className = "img-card";
+      const img = document.createElement("img"); img.alt = "Картинка от Woody"; img.src = src;
       img.onclick = () => window.open(src, "_blank");
-      bub.insertBefore(img, bub.firstChild);
+      const actions = document.createElement("div"); actions.className = "img-actions";
+      const openBtn = document.createElement("button"); openBtn.type = "button";
+      openBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M14 10l7-7M9 21H3a2 2 0 0 1-2-2V9"/><path d="M21 14v5a2 2 0 0 1-2 2H5"/></svg> Открыть';
+      openBtn.onclick = () => window.open(src, "_blank");
+      const dlBtn = document.createElement("button"); dlBtn.type = "button";
+      dlBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Скачать';
+      dlBtn.onclick = async () => {
+        try {
+          const a = document.createElement("a"); a.href = src; a.download = "woody-" + Date.now() + ".png"; a.target = "_blank";
+          document.body.appendChild(a); a.click(); a.remove();
+        } catch (e) { window.open(src, "_blank"); }
+      };
+      actions.append(openBtn, dlBtn);
+      card.append(img, actions);
+      bub.insertBefore(card, bub.firstChild);
     });
     const tools = [...new Set((data.tools || []).map((t) => TOOL_LABEL[t] || t))];
     if (tools.length) {

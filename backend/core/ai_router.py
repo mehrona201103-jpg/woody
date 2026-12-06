@@ -118,6 +118,28 @@ class OpenAICompatibleProvider(AIProvider):
 class AIRouter:
     def __init__(self, providers: list[AIProvider]) -> None:
         self.providers = providers
+        # Кэш ответов: экономия платных токенов. Ключ = hash(task + last user msg)
+        self._cache: dict[str, tuple[str, str]] = {}
+        self._cache_max = 400
+
+    def _cache_key(self, messages: list[dict], task: str) -> str:
+        import hashlib
+        last = ""
+        for m in reversed(messages or []):
+            if m.get("role") == "user":
+                last = str(m.get("content") or "")[:1200]
+                break
+        raw = f"{task}|{last}".encode("utf-8", "ignore")
+        return hashlib.sha256(raw).hexdigest()[:40]
+
+    def _is_paid(self, p: AIProvider) -> bool:
+        """Платные OpenAI-ключи (openai.com) — используем только если бесплатные не справились."""
+        name = (getattr(p, "name", "") or "").lower()
+        url = ""
+        cfg = getattr(p, "cfg", None)
+        if cfg is not None:
+            url = (getattr(cfg, "base_url", "") or "").lower()
+        return "api.openai.com" in url or name in ("openai", "openai-paid", "gpt")
 
     @classmethod
     def from_config(cls, configs: list[ProviderConfig]) -> "AIRouter":
@@ -178,12 +200,28 @@ class AIRouter:
         return [(n, t) for n, t in res if t]
 
     async def complete(self, messages: list[dict[str, str]], task: str = "conversation", **opts) -> tuple[str, str]:
-        """Возвращает (текст, имя провайдера). Переключается на следующий при сбое."""
+        """Возвращает (текст, имя провайдера). Сначала бесплатные/дешёвые, платный OpenAI — только при необходимости.
+        Кэширует успешные ответы, чтобы не тратить платные токены повторно."""
+        key = self._cache_key(messages, task)
+        if key in self._cache and not opts.get("no_cache"):
+            text, name = self._cache[key]
+            logger.info("AI cache hit (%s)", name)
+            return text, name + "+cache"
+
         errors: list[str] = []
         statuses: list[int | None] = []
-        for provider in self.candidates(task):
+        # Сначала бесплатные/openrouter/groq/deepseek, потом платный OpenAI
+        cands = sorted(self.candidates(task), key=lambda p: self._is_paid(p))
+        for provider in cands:
             try:
-                return await provider.complete(messages, **opts), provider.name
+                text = await provider.complete(messages, **opts)
+                # Сохраняем в кэш (особенно если был платный)
+                if len(self._cache) >= self._cache_max:
+                    # удаляем старые
+                    for _ in range(40):
+                        self._cache.pop(next(iter(self._cache)), None)
+                self._cache[key] = (text, provider.name)
+                return text, provider.name
             except ProviderError as exc:
                 logger.warning("Провайдер недоступен: %s", exc)
                 errors.append(str(exc))
