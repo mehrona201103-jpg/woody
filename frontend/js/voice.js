@@ -166,22 +166,46 @@ const Voice = (() => {
       console.warn("[Woody STT]", e.error);
       if (e.error === "not-allowed" || e.error === "service-not-allowed") { want = false; setMic(false); if (h.onError) h.onError("denied"); }
       else if (e.error === "audio-capture") { want = false; setMic(false); if (h.onError) h.onError("nomic"); }
+      else if (e.error === "network") { want = false; setMic(false); if (h.onError) h.onError("network"); }
     };
     rec.onend = () => { listening = false; if (want && !paused) setTimeout(begin, 120); else setMic(false); };
   }
+  let tries = 0;
   function begin() {
     if (!want || paused || listening) return;
     if (!rec) build();
-    try { rec.start(); listening = true; setMic(true); if (h.onListening) h.onListening(true); }
-    catch (_) { setTimeout(begin, 350); }
+    try { rec.start(); listening = true; tries = 0; setMic(true); if (h.onListening) h.onListening(true); }
+    catch (_) {   // «уже запущено» или сбой движка: пересоздаём распознавание, но не бесконечно
+      try { rec.abort(); } catch (__) { /* — */ }
+      rec = null;
+      if (++tries <= 6) setTimeout(begin, 350 * tries);
+      else { want = false; tries = 0; setMic(false); if (h.onError) h.onError("nomic"); }
+    }
   }
 
   /** Включает разговорный режим: микрофон слушает постоянно. handlers: onInterim, onFinal, onListening, onError. */
+  let lastH = {};
+  /** Просит у браузера доступ к микрофону (системное окно) — без этого распознавание речи молча не стартует. */
+  async function ensureBrowserMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return true;
+    try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop()); return true; }
+    catch (e) {
+      if (e && (e.name === "NotFoundError" || e.name === "DevicesNotFoundError")) throw new Error("Микрофон не найден. Можно писать в чат.");
+      throw new Error("Браузер не дал доступ к микрофону. Нажми на значок замка в адресной строке, разреши микрофон и нажми кнопку ещё раз.");
+    }
+  }
   async function startConversation(handlers) {
     if (!SR) throw new Error("Этот браузер не распознаёт речь. Открой Woody в Chrome, Edge или Safari — или пиши в чат.");
     const ok = await Permissions.ensure("microphone", "Woody хочет слышать тебя через микрофон.", "two");
     if (!ok) throw new Error("Микрофон запрещён. Ты можешь писать мне в чат.");
-    h = handlers || {}; want = true; paused = false; unlock(); begin();
+    await ensureBrowserMic();
+    h = handlers || {}; lastH = h; want = true; paused = false; unlock(); begin();
+  }
+  /** Повторный запуск слуха после отказа или ошибки: сбрасывает прежний запрет и спрашивает заново. */
+  async function restart() {
+    try { await Api.request("/permissions/microphone", { method: "DELETE" }); } catch (_) { /* не было записи */ }
+    want = false; listening = false;
+    return startConversation(lastH);
   }
   function stopConversation() { want = false; paused = false; if (rec && listening) { try { rec.abort(); } catch (_) { /* — */ } } listening = false; setMic(false); }
   /** Пауза слуха (пока Woody думает и говорит — чтобы он не слышал сам себя). */
@@ -189,7 +213,7 @@ const Voice = (() => {
   function resume() { if (!want) return; paused = false; setTimeout(begin, 120); }
   function mute(m) { if (m) { pause(); setMic(false); } else resume(); }
 
-  return { supported, speak, stopSpeaking, unlock, configure, startConversation, stopConversation, pause, resume, mute,
+  return { supported, speak, stopSpeaking, unlock, configure, startConversation, restart, stopConversation, pause, resume, mute,
            setVoiceReplies: (v) => { replies = v; if (!v) stopSpeaking(); }, get voiceReplies() { return replies; }, get speaking() { return speakingNow; }, get engine() { return engine; },
            get active() { return want; } };
 })();

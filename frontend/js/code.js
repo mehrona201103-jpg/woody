@@ -29,25 +29,25 @@ const WoodyCode = (() => {
 
   function fileCard(f) {
     const label = f.kind === "zip" ? `${f.files.length} файлов → ${esc(f.name)}` : esc(f.name);
-    const list = f.files.map((x) => `<div class="cp-file">● создан <span>${esc(x)}</span></div>`).join("");
-    const box = line(list + `<button type="button" class="cp-dl">⬇ Скачать ${label} <small>${fmt(f.size)}</small></button>`, "cp-result");
+    const list = f.files.map((x) => `<div class="cp-file">создан <span>${esc(x)}</span></div>`).join("");
+    const box = line(list + `<button type="button" class="cp-dl">Скачать ${label} <small>${fmt(f.size)}</small></button>`, "cp-result");
     const btn = box.querySelector(".cp-dl");
     btn.onclick = async () => {
       btn.disabled = true;
-      try { await Api.download("/code/download/" + f.id, f.name); btn.innerHTML = "✓ Скачано " + esc(f.name); }
+      try { await Api.download("/code/download/" + f.id, f.name); btn.innerHTML = "Скачано " + esc(f.name); }
       catch (e) { btn.textContent = e.userMessage || "Не удалось скачать"; }
       btn.disabled = false;
     };
   }
 
-  const ICON = { step: "◐", plan: "◆", ok: "✓", warn: "!", err: "✗" };
+  const ICON = { step: "·", plan: "›", ok: "+", warn: "!", err: "×" };
   let newProject = false;
 
   async function submit(text) {
     text = text.trim(); if (!text || busy) return;
     if (/^\/new\b/i.test(text)) { newProject = true; line("Новый проект: прошлый забыл. Опиши задачу.", "dim"); return; }
     busy = true; run.disabled = true;
-    line('<span class="red">❯</span> ' + esc(text), "cp-user");
+    line('<span class="red">&gt;</span> ' + esc(text), "cp-user");
     Face.setActivity("thinking");
     let spin = null;
     try {
@@ -57,18 +57,18 @@ const WoodyCode = (() => {
         if (window.__woodyOnLimit) window.__woodyOnLimit(start.reply, start.usage);
         line(esc(start.reply), "cp-err"); return;
       }
-      spin = line('<span class="cp-spin">✻</span> Агент запущен…', "dim");
+      spin = line('<span class="cp-spin"></span> Агент запущен…', "dim");
       let since = 0, result = null;
       for (let i = 0; i < 400; i++) {                         // до ~10 минут
         await new Promise((r) => setTimeout(r, 1500));
         const st = await Api.request(`/code/job/${start.job}?since=${since}`);
         for (const sp of st.steps) {
           spin.querySelector(".cp-spin") && (spin.innerHTML = "");
-          const l = line(`<span class="st st-${sp.kind}">${ICON[sp.kind] || "◐"}</span> ${esc(sp.text)}`, sp.kind === "err" ? "cp-err" : "");
+          const l = line(`<span class="st st-${sp.kind}">${ICON[sp.kind] || "·"}</span> ${esc(sp.text)}`, sp.kind === "err" ? "cp-err" : "");
           term.insertBefore(l, spin);
         }
         since = st.next;
-        if (spin && !spin.innerHTML) spin.innerHTML = '<span class="cp-spin">✻</span> работаю…';
+        if (spin && !spin.innerHTML) spin.innerHTML = '<span class="cp-spin"></span> работаю…';
         term.scrollTop = term.scrollHeight;
         if (st.done) { result = st.result; break; }
       }

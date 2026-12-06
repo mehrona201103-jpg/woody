@@ -67,7 +67,7 @@ const Chat = (() => {
   function startEdit(row, oldText) {
     if (busy) return;
     const bub = row.querySelector(".bub"), old = bub.innerHTML;
-    const ta = document.createElement("textarea"); ta.className = "edit-ta"; ta.value = oldText.replace(/^📷\s*/, ""); ta.rows = 2;
+    const ta = document.createElement("textarea"); ta.className = "edit-ta"; ta.value = oldText.replace(/^(?:📷|\[фото\])\s*/i, ""); ta.rows = 2;
     const bar = document.createElement("div"); bar.className = "edit-bar";
     const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "btn3d mini"; cancel.textContent = "Отмена";
     const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn3d mini primary"; ok.textContent = "Отправить";
@@ -96,7 +96,7 @@ const Chat = (() => {
     if (!text) text = "Что на этом фото? Опиши и разбери подробно.";
     busy = true; controller = new AbortController(); if (onBusy) onBusy(true);
     const voice = source === "voice";
-    const userRow = add("user", image ? "📷 " + text : text, false, image);
+    const userRow = add("user", text, false, image);
     const dots = voice ? null : typing();
     Face.setActivity("thinking"); setStatus(voice ? "Думаю…" : image ? "разглядываю…" : "печатает…");
     let result = null;
@@ -155,7 +155,7 @@ const Chat = (() => {
   async function sendFile(file, question) {
     if (busy || !file) return null;
     busy = true; controller = new AbortController(); if (onBusy) onBusy(true);
-    add("user", "📎 " + file.name + (question ? "\n" + question : ""));
+    add("user", "Файл: " + file.name + (question ? "\n" + question : ""));
     const dots = typing(); Face.setActivity("thinking"); setStatus("читаю файл…");
     let result = null;
     try {

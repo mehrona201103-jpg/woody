@@ -41,7 +41,7 @@ const Invite = (() => {
       if (navigator.share) {
         flyBubble();   // пузырь Woody летит к устройству, как в AirDrop
         await navigator.share({ title: "Woody", text: "Привет! Я Woody. Давай знакомиться:", url });
-        say("Приглашение отправлено ✓");
+        say("Приглашение отправлено");
       } else {
         await navigator.clipboard.writeText(url); flyBubble(); say("Ссылка скопирована — отправь её по Bluetooth или в мессенджере");
       }

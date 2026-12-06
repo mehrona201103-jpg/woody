@@ -11,8 +11,34 @@ const Jarvis = (() => {
     list_files: "файлы", read_file: "файл", write_file: "файл сохранён", generate_image: "рисунок", device_action: "устройство", run_python: "код",
   };
 
+  const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const CROSS = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const can = async (action, label) => { try { return await Permissions.ensure(action, label, "two"); } catch (_) { return false; } };
+
+  // ---------------------------------------------------------------- быстрые команды (свои кнопки под приветствием)
+  const QUICK_KEY = "woody_quick";
+  const DEFAULT_QUICK = ["Что у меня в списке задач?", "Расскажи главные новости на сегодня", "Нарисуй неоновый город под дождём ночью",
+    "Включи фокус на 25 минут и напомни про перерыв", "Включи неоновую тему"];
+  function getQuick() {
+    try { const v = JSON.parse(localStorage.getItem(QUICK_KEY) || "null"); if (Array.isArray(v)) return v.filter((x) => typeof x === "string" && x.trim()).slice(0, 12); } catch (_) { /* — */ }
+    return DEFAULT_QUICK.slice();
+  }
+  function setQuick(list) { try { localStorage.setItem(QUICK_KEY, JSON.stringify(list.slice(0, 12))); } catch (_) { /* — */ } renderChips(); }
+  function renderChips() {
+    const box = $("chips"); if (!box) return;
+    box.innerHTML = "";
+    getQuick().forEach((q, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = q.length > 34 ? q.slice(0, 33) + "…" : q; b.title = q;
+      b.style.setProperty("--i", i);
+      b.onclick = () => { if (!Chat.busy) Chat.send(q, "text"); };
+      box.appendChild(b);
+    });
+  }
+  function briefing() {
+    let city = ""; try { city = (localStorage.getItem("woody_city") || "").trim(); } catch (_) { /* — */ }
+    Chat.send("Сделай мою сводку дня: " + (city ? `погода в городе ${city}, ` : "") + "мои задачи и напоминания на сегодня и три главные новости. Коротко, по пунктам.", "text");
+  }
 
   // ---------------------------------------------------------------- тема
   function setTheme(name) {
@@ -88,8 +114,7 @@ const Jarvis = (() => {
       const due = await Api.request("/jarvis/due");
       for (const t of due) {
         const ok = await showNotification("Напоминание: " + t.title);
-        if (!ok) Chat.add("woody", "⏰ Напоминание: " + t.title);
-        else Chat.add("woody", "⏰ " + t.title);
+        Chat.add("woody", "Напоминание: " + t.title);
         if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
       }
       if (due.length) refreshTasks();
@@ -110,7 +135,7 @@ const Jarvis = (() => {
     if (!rows.length) { box.innerHTML = '<p class="jv-empty">Пока пусто. Напиши «напомни через 20 минут позвонить маме» — и задача появится здесь.</p>'; return; }
     rows.forEach((t) => {
       const li = document.createElement("div"); li.className = "jv-task" + (t.done ? " done" : "");
-      li.innerHTML = `<button type="button" class="jv-check" aria-label="Выполнено">${t.done ? "✓" : ""}</button><div><b>${esc(t.title)}</b>${t.due_at ? `<small>${esc(fmtDue(t.due_at))}</small>` : ""}</div><button type="button" class="jv-del" aria-label="Удалить">×</button>`;
+      li.innerHTML = `<button type="button" class="jv-check" aria-label="Выполнено">${t.done ? CHECK : ""}</button><div><b>${esc(t.title)}</b>${t.due_at ? `<small>${esc(fmtDue(t.due_at))}</small>` : ""}</div><button type="button" class="jv-del" aria-label="Удалить">${CROSS}</button>`;
       li.querySelector(".jv-check").onclick = async () => { await Api.request(`/jarvis/tasks/${t.id}/toggle`, { method: "POST" }); refreshTasks(); };
       li.querySelector(".jv-del").onclick = async () => { await Api.request(`/jarvis/tasks/${t.id}`, { method: "DELETE" }); refreshTasks(); };
       box.appendChild(li);
@@ -127,7 +152,12 @@ const Jarvis = (() => {
       catch (err) { console.error("[Jarvis task add]", err); return; }
       $("tasks-title").value = ""; $("tasks-mins").value = ""; refreshTasks();
     };
-    document.querySelectorAll("#chips button").forEach((b) => { b.onclick = () => { if (!Chat.busy) Chat.send(b.dataset.q, "text"); }; });
+    renderChips();
+    document.addEventListener("keydown", (e) => {   // «/» — быстрый фокус на поле ввода, Ctrl+K — новый чат
+      const t = e.target, typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) { const ta = $("chat-input"); if (ta && $("chat-view").classList.contains("active")) { e.preventDefault(); ta.focus(); } }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); const b = $("nav-chat"); if (b) b.click(); }
+    });
     document.querySelectorAll(".theme-dot").forEach((b) => { b.onclick = () => setTheme(b.dataset.theme); });
   }
   let bound = false;
@@ -138,5 +168,5 @@ const Jarvis = (() => {
   }
   function stop() { started = false; if (timer) clearInterval(timer); timer = null; }
 
-  return { start, stop, decorate, setTheme, refreshTasks };
+  return { start, stop, decorate, setTheme, refreshTasks, briefing, getQuick, setQuick, renderChips };
 })();

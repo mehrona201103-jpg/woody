@@ -102,13 +102,7 @@
         <div id="empty" class="empty">
           <div id="empty-face" class="face-slot sm"></div>
           <h1 id="empty-title">Чем могу помочь?</h1>
-          <div id="chips" class="chips" aria-label="Быстрые команды">
-            <button type="button" data-q="Что у меня в списке задач?">Мои задачи</button>
-            <button type="button" data-q="Расскажи главные новости на сегодня">Новости</button>
-            <button type="button" data-q="Нарисуй неоновый город под дождём ночью">Нарисуй картинку</button>
-            <button type="button" data-q="Напомни через 10 минут выпить воды">Напомни через 10 минут</button>
-            <button type="button" data-q="Включи неоновую тему">Неоновая тема</button>
-          </div>
+          <div id="chips" class="chips" aria-label="Быстрые команды"></div>
         </div>
         <section id="chat" class="chat" aria-live="polite"></section>
       </div>
@@ -121,7 +115,7 @@
           <button id="btn-attach" type="button" class="tool" aria-label="Прикрепить фото или файл"><svg viewBox="0 0 24 24"><path d="M21 12.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></svg></button>
           <button id="btn-camera" type="button" class="tool" aria-label="Открыть камеру и сделать снимок"><svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
           <textarea id="chat-input" rows="1" placeholder="Скажи, что сделать…" maxlength="8000" enterkeyhint="send"></textarea>
-          <button id="btn-dictation" type="button" class="tool hidden" aria-label="Записать диктант" title="Записать диктант">🎙</button>
+          <button id="btn-dictation" type="button" class="tool hidden" aria-label="Записать диктант" title="Записать диктант"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
           <button id="btn-modes" type="button" class="tool modes-btn hidden" aria-label="Режимы Woody"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
           <button id="btn-stop" type="button" class="round stop hidden" aria-label="Остановить"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
           <button id="btn-send" type="submit" class="round send" aria-label="Отправить" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
@@ -153,8 +147,8 @@
     <section id="voice-view" class="mode">
       <header class="topbar">
         <div class="indicators">
-          <span id="cam-badge" class="badge hidden">● КАМЕРА</span>
-          <span id="mic-badge" class="badge hidden">● МИКРОФОН</span>
+          <span id="cam-badge" class="badge hidden"><i class="bdot"></i>Камера</span>
+          <span id="mic-badge" class="badge hidden"><i class="bdot"></i>Микрофон</span>
         </div>
         <span id="status-label" class="status">&nbsp;</span>
       </header>
@@ -205,7 +199,7 @@
 
   <!-- ============ НАСТРОЙКИ ============ -->
   <aside id="settings" class="sheet" aria-label="Настройки">
-    <div class="sheet-head"><h2>Настройки</h2><button id="settings-close" class="icon-btn" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-head"><button id="settings-back" class="icon-btn hidden" aria-label="Назад к разделам"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><h2 id="settings-title">Настройки</h2><button id="settings-close" class="icon-btn" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div id="settings-body" class="sheet-body"></div>
   </aside>
 
@@ -322,9 +316,9 @@
     <div class="cp-hero"><div id="cp-face" class="face-slot lg"></div></div>
     <div id="cp-term" class="cp-term" aria-live="polite"></div>
     <form id="cp-form" class="cp-input" autocomplete="off">
-      <span class="cp-prompt">❯</span>
+      <span class="cp-prompt"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
       <textarea id="cp-ta" rows="1" maxlength="4000" placeholder="Опиши, какой код написать…" enterkeyhint="send"></textarea>
-      <button id="cp-run" type="submit" disabled aria-label="Запустить">↵</button>
+      <button id="cp-run" type="submit" disabled aria-label="Запустить"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
     </form>
   </section>
 
@@ -357,7 +351,7 @@
     <div class="ad-stage">
       <div class="ad-ring r1"></div><div class="ad-ring r2"></div><div class="ad-ring r3"></div>
       <div id="ad-me" class="ad-me"></div>
-      <div id="ad-peer" class="ad-peer hidden"><span>📱</span><small>Устройство рядом</small></div>
+      <div id="ad-peer" class="ad-peer hidden"><span><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></span><small>Устройство рядом</small></div>
       <div id="ad-bubble" class="ad-bubble hidden"></div>
     </div>
     <p id="ad-text" class="ad-text">Ищу устройства рядом…</p>

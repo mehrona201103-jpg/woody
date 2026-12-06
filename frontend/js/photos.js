@@ -34,7 +34,7 @@ const Photos = (() => {
     $("attach-img").classList.add("hidden");
     let label = preview.querySelector(".file-name");
     if (!label) { label = document.createElement("div"); label.className = "file-name"; preview.append(label); }
-    label.textContent = `📄 ${f.name} · ${(f.size / 1024).toFixed(0)} КБ`;
+    label.textContent = `${f.name} · ${(f.size / 1024).toFixed(0)} КБ`;
     $("chat-input").dispatchEvent(new Event("input")); $("chat-input").focus();
   }
 

@@ -2,6 +2,8 @@
   const $ = (id) => document.getElementById(id);
   const api = Api.request;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ICON_MIC = '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
   const DEFAULTS = { memory_enabled: true, camera_enabled: true, microphone_enabled: true, hand_tracking_enabled: true, transfer_enabled: true, voice_replies: true, always_on_camera: true, learn_from_chats: true, voice_engine: "browser", voice_name: "coral" };
   let settings = { ...DEFAULTS }, user = { name: "", email: "" };
   let mode = "chat", voiceOn = false, micMuted = false, transferBusy = false, lastWave = 0;
@@ -51,7 +53,7 @@
           voiceFinalTimer = setTimeout(() => { const finalText = pendingVoiceText; pendingVoiceText = ""; if (finalText) onHeard(finalText); }, 2000);
         },
         onListening: (on) => { ui(on); if (on && !Chat.busy) { Face.setActivity("listening"); Chat.setStatus("Слушаю…"); } },
-        onError: (code) => { caption(code === "nomic" ? "Микрофон не найден. Можно писать в чат." : "Нет доступа к микрофону. Разреши его в настройках сайта."); $("v-mic").classList.remove("on"); },
+        onError: (code) => { caption(code === "nomic" ? "Микрофон не найден. Можно писать в чат." : code === "network" ? "Распознаванию речи нужен интернет. Проверь соединение и нажми микрофон." : "Нет доступа к микрофону. Разреши его в настройках сайта и нажми кнопку микрофона."); $("v-mic").classList.remove("on"); },
       });
     } catch (err) { caption(err.message); $("v-mic").classList.remove("on"); }
     if (greeting && voiceOn) { Voice.pause(); Face.setEmotion("happy"); await Voice.speak(greeting, { tone: "joy" }); if (voiceOn && !micMuted) Voice.resume(); }
@@ -84,7 +86,13 @@
     Voice.stopSpeaking(); Chat.abort();
     if (!micMuted) Voice.resume();
   };
-  $("v-mic").onclick = () => {
+  $("v-mic").onclick = async () => {
+    if (!Voice.active) {   // слух не работал (отказ или ошибка) — запускаем заново, после разрешения микрофон включается сам
+      const b = $("v-mic"); b.disabled = true;
+      try { micMuted = false; voiceOn = true; await Voice.restart(); b.classList.add("on"); caption(""); Chat.setStatus("Слушаю…"); }
+      catch (err) { b.classList.remove("on"); caption(err.message); }
+      b.disabled = false; return;
+    }
     micMuted = !micMuted; $("v-mic").classList.toggle("on", !micMuted);
     Voice.mute(micMuted); ui(false); Chat.setStatus(micMuted ? "Микрофон выключен" : "Слушаю…");
   };
@@ -258,8 +266,9 @@
 
   // ---------------------------------------------------------------- настройки
   const sheet = $("settings"), body = $("settings-body");
-  function openSettings() { sheet.classList.add("on"); renderSettings(); }
-  $("settings-close").onclick = () => sheet.classList.remove("on");
+  function openSettings() { setPage = null; sheet.classList.add("on"); renderSettings(); }
+  $("settings-close").onclick = () => { sheet.classList.remove("on"); setPage = null; };
+  $("settings-back").onclick = () => { setPage = null; renderSettings(); };
 
   const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); for (const k of kids) el.append(k); return el; };
   const section = (t) => h("h3", { textContent: t });
@@ -277,8 +286,31 @@
   const statusRow = (label, on) => h("div", { className: "row" }, h("span", {}, h("span", { className: "dot" + (on ? " on" : "") }), label), h("span", { textContent: on ? "ВКЛ" : "ВЫКЛ" }));
 
 
+  const ICONS = {
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    voice: '<path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+    device: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+    brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V4a3 3 0 0 0-3 0zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>',
+    spark: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>',
+    card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.7l6.8-4.4M8.6 13.3l6.8 4.4"/>',
+    people: '<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0M16 4.5a3.5 3.5 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/>',
+    chevron: '<path d="M9 6l6 6-6 6"/>',
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    idea: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
+    heart: '<path d="M20.8 5.6a5.2 5.2 0 0 0-7.4 0L12 7l-1.4-1.4a5.2 5.2 0 0 0-7.4 7.4L12 21.7l8.8-8.7a5.2 5.2 0 0 0 0-7.4z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    telegram: '<path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/>',
+    star: '<path d="M12 3l2.7 5.5 6 .9-4.4 4.2 1 6-5.3-2.8L6.7 19.6l1-6L3.3 9.4l6-.9z"/>',
+  };
+  const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
+  let setPage = null;   // открытый раздел настроек (null — список разделов)
+
   async function renderSettings() {
     body.innerHTML = "";
+    const title = $("settings-title"), backBtn = $("settings-back");
     try {
       const [perms, status, mem, usage] = await Promise.all([
         api("/permissions"),
@@ -289,8 +321,8 @@
       settings = { ...settings, ...status.settings };
       const plan = usage.plan || "free";
 
-      // --- Аккаунт
-      body.append(section("Аккаунт"));
+      const pAccount = () => {
+      
       const nameIn = h("input", { type: "text", value: user.name, maxLength: 50 });
       nameIn.onchange = async () => {
         const v = nameIn.value.trim(); if (!v) { nameIn.value = user.name; return; }
@@ -299,25 +331,17 @@
       body.append(h("div", { className: "row" }, h("span", { textContent: "Имя" }), nameIn));
       if (user.email) body.append(h("div", { className: "row" }, h("span", { textContent: "Почта" }), h("small", { textContent: user.email })));
       body.append(h("div", { className: "row" }, h("span", { textContent: "Тариф" }), h("b", { textContent: plan.toUpperCase() })));
+      const left = usage.remaining == null ? "∞" : String(usage.remaining);
+      body.append(h("div", { className: "row" }, h("span", { textContent: "Запросы" }), h("small", { textContent: `${usage.used || 0} / ${usage.limit == null ? "∞" : usage.limit} (осталось ${left})` })));
+
       body.append(section("Привязка Telegram"));
       const tgStatus = h("p", { className:"note", textContent:"Проверяем привязку…" });
       const tgBtn = h("button", { className:"btn3d wide", textContent:"Привязать Telegram" });
       tgBtn.onclick = async () => { tgBtn.disabled=true; try { const r=await api("/telegram/link",{method:"POST"}); if(r.linked){tgStatus.textContent="Telegram уже привязан.";} else { window.open(r.url,"_blank","noopener"); tgStatus.textContent="Нажми Start в боте. После подтверждения привязка появится здесь."; const check=async()=>{const st=await api("/telegram/link");if(st.linked){tgStatus.textContent="Telegram привязан: @"+(st.username||"");tgBtn.textContent="Привязан";tgBtn.disabled=true;return;}setTimeout(check,3000);};setTimeout(check,2500);} } catch(e){tgStatus.textContent=e.userMessage||e.message||"Не удалось создать ссылку.";tgBtn.disabled=false;} };
       body.append(tgStatus,tgBtn);
       api("/telegram/link").then(st=>{if(st.linked){tgStatus.textContent="Telegram привязан: @"+(st.username||"");tgBtn.textContent="Привязан";tgBtn.disabled=true;}else tgStatus.textContent="Telegram не привязан.";}).catch(()=>{tgStatus.textContent="Telegram-бот пока не настроен.";});
-      const left = usage.remaining == null ? "∞" : String(usage.remaining);
-      body.append(h("div", { className: "row" }, h("span", { textContent: "Запросы" }), h("small", { textContent: `${usage.used || 0} / ${usage.limit == null ? "∞" : usage.limit} (осталось ${left})` })));
-
-      // --- Валюта тарифов
-      body.append(section("Валюта тарифов"));
-      const currencyRow = h("div", { className: "row currency-row" });
-      for (const [code, label] of [["TJS", "Сомони"], ["RUB", "Рубли"], ["USD", "Доллары"]]) {
-        const b = h("button", { type: "button", className: "btn3d mini" + ((settings.currency || "TJS") === code ? " primary" : ""), textContent: label });
-        b.onclick = async () => { try { await save({ currency: code }); await refreshPlan(); renderSettings(); } catch (e) { Chat.add("woody", e.userMessage || "Не удалось сменить валюту.", true); } };
-        currencyRow.append(b);
-      }
-      body.append(currencyRow, note("Сомони — перевод и ручная проверка; при выборе рублей оплата автоматически проходит через Telegram Stars; доллары — Crypto Bot с автоматическим подтверждением."));
-
+      };
+      const pVoice = () => {
       // --- Голос
       body.append(section("Голос"));
       body.append(toggleRow("Отвечать голосом", "voice_replies", (on) => Voice.setVoiceReplies(on)));
@@ -335,6 +359,8 @@
       vsel.onchange = async () => { await save({ voice_name: vsel.value }); Voice.configure(settings); };
       body.append(vrow); syncVoiceRow();
 
+      };
+      const pDevices = () => {
       // --- Устройства
       body.append(section("Устройства"));
       body.append(toggleRow("Камера", "camera_enabled"));
@@ -343,6 +369,18 @@
       body.append(statusRow("Камера сейчас", HandTracker.active));
       body.append(statusRow("Микрофон сейчас", Voice.active && !micMuted));
 
+      // --- Разрешения (компактно)
+      body.append(section("Разрешения"));
+      for (const p of perms) {
+        const sel = h("select");
+        for (const [v, l] of [["", "Спрашивать"], ["ALLOW_ALWAYS", "Да"], ["DENY", "Нет"]])
+          sel.append(h("option", { value: v, textContent: l, selected: (p.decision || "") === v }));
+        sel.onchange = async () => { if (sel.value) await api("/permissions", { method: "POST", body: JSON.stringify({ action: p.action, decision: sel.value }) }); else await api(`/permissions/${p.action}`, { method: "DELETE" }); };
+        body.append(h("div", { className: "row" }, h("span", { textContent: p.label }), sel));
+      }
+
+      };
+      const pMemory = () => {
       // --- Память и мозг
       body.append(section("Память"));
       body.append(toggleRow("Запоминать разговоры", "memory_enabled"));
@@ -358,17 +396,91 @@
       };
       body.append(clr);
 
-      // --- Разрешения (компактно)
-      body.append(section("Разрешения"));
-      for (const p of perms) {
-        const sel = h("select");
-        for (const [v, l] of [["", "Спрашивать"], ["ALLOW_ALWAYS", "Да"], ["DENY", "Нет"]])
-          sel.append(h("option", { value: v, textContent: l, selected: (p.decision || "") === v }));
-        sel.onchange = async () => { if (sel.value) await api("/permissions", { method: "POST", body: JSON.stringify({ action: p.action, decision: sel.value }) }); else await api(`/permissions/${p.action}`, { method: "DELETE" }); };
-        body.append(h("div", { className: "row" }, h("span", { textContent: p.label }), sel));
+      };
+      const pJarvis = () => {
+      body.append(section("Тема оформления"));
+      const themeRow = h("div", { className: "row currency-row" });
+      for (const [k, l] of [["dark", "Тёмная"], ["neon", "Неон"], ["light", "Светлая"]]) {
+        const b = h("button", { type: "button", className: "btn3d mini" + ((document.documentElement.dataset.theme || "dark") === k ? " primary" : ""), textContent: l });
+        b.onclick = () => { Jarvis.setTheme(k); renderSettings(); };
+        themeRow.append(b);
       }
+      body.append(themeRow);
 
-      // --- Низ: тарифы и pro-режимы
+      body.append(section("Сводка дня"));
+      const cityIn = h("input", { type: "text", maxLength: 60, placeholder: "Твой город", value: lsGet("woody_city") || "" });
+      cityIn.onchange = () => lsSet("woody_city", cityIn.value.trim());
+      body.append(h("div", { className: "row" }, h("span", { textContent: "Город" }), cityIn));
+      const brief = h("button", { type: "button", className: "btn3d wide primary", innerHTML: ic("sun") + "<span>Показать сводку сейчас</span>" });
+      brief.onclick = () => { lsSet("woody_city", cityIn.value.trim()); sheet.classList.remove("on"); setPage = null; Jarvis.briefing(); };
+      body.append(brief, note("Погода, задачи на сегодня и главные новости одним сообщением."));
+
+      body.append(section("Быстрые команды"));
+      body.append(note("Кнопки под приветствием в чате. Нажатие отправляет текст Woody."));
+      const quickBox = h("div", { className: "quick-list" });
+      const drawQuick = () => {
+        quickBox.innerHTML = "";
+        Jarvis.getQuick().forEach((q, i) => {
+          const del = h("button", { type: "button", className: "jv-del", title: "Удалить команду", innerHTML: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>' });
+          del.onclick = () => { const l = Jarvis.getQuick(); l.splice(i, 1); Jarvis.setQuick(l); drawQuick(); };
+          quickBox.append(h("div", { className: "quick-item" }, h("span", { textContent: q }), del));
+        });
+      };
+      drawQuick();
+      const quickIn = h("input", { type: "text", maxLength: 120, placeholder: "Например: что в моём календаре?" });
+      const quickAdd = h("button", { type: "button", className: "btn3d mini primary", textContent: "Добавить" });
+      quickAdd.onclick = () => { const v = quickIn.value.trim(); if (!v) return; Jarvis.setQuick([...Jarvis.getQuick(), v]); quickIn.value = ""; drawQuick(); };
+      body.append(quickBox, h("div", { className: "row" }, quickIn, quickAdd));
+
+      body.append(section("Уведомления и напоминания"));
+      const notifSt = h("p", { className: "note", textContent: !("Notification" in window) ? "Этот браузер не показывает уведомления." : Notification.permission === "granted" ? "Уведомления включены." : Notification.permission === "denied" ? "Уведомления запрещены в браузере. Разреши их в настройках сайта." : "Уведомления выключены." });
+      const notifBtn = h("button", { type: "button", className: "btn3d wide", innerHTML: ic("bell") + "<span>Включить уведомления</span>" });
+      notifBtn.onclick = async () => { if (!("Notification" in window)) return; try { await Notification.requestPermission(); } catch (_) { /* — */ } renderSettings(); };
+      body.append(notifSt, notifBtn);
+
+      body.append(section("Чат"));
+      const exp = h("button", { type: "button", className: "btn3d wide", innerHTML: ic("download") + "<span>Скачать текущий чат (.txt)</span>" });
+      exp.onclick = async () => {
+        if (!Chat.chatId) { exp.querySelector("span").textContent = "Сначала открой чат с сообщениями"; return; }
+        try {
+          const rows = await api(`/chats/${Chat.chatId}/messages`);
+          const txt = rows.map((r) => (r.role === "USER" ? "Я" : "Woody") + ": " + r.text).join("\n\n");
+          const url = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" }));
+          const aEl = h("a", { href: url, download: "woody-chat.txt" }); document.body.append(aEl); aEl.click(); aEl.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+        } catch (e) { exp.querySelector("span").textContent = e.userMessage || "Не удалось скачать"; }
+      };
+      body.append(exp);
+
+      body.append(section("Что умеет Jarvis"));
+      const caps = h("p", { className: "note", textContent: "Загружаю…" }); body.append(caps);
+      api("/jarvis/status").then((st) => {
+        const names = { get_weather: "погода", web_search: "поиск в сети", fetch_url: "чтение страниц", calculate: "расчёты", get_datetime: "время", add_task: "задачи и напоминания", list_tasks: "список задач", complete_task: "закрытие задач", remember_fact: "запоминание", recall_facts: "вспоминание", list_files: "файлы", read_file: "чтение файлов", write_file: "запись файлов", generate_image: "рисование", device_action: "действия на устройстве", run_python: "запуск кода" };
+        caps.textContent = st.enabled ? "Доступно: " + [...new Set(st.tools.map((t) => names[t] || t))].join(", ") + "." + (st.openai ? "" : " Для рисования нужен ключ OpenAI.") : "Jarvis выключен на сервере (JARVIS_ENABLED=0).";
+      }).catch(() => { caps.textContent = "Не удалось получить список."; });
+      };
+      const pBilling = () => {
+      // --- Валюта тарифов
+      body.append(section("Валюта тарифов"));
+      const currencyRow = h("div", { className: "row currency-row" });
+      for (const [code, label] of [["TJS", "Сомони"], ["RUB", "Рубли"], ["USD", "Доллары"]]) {
+        const b = h("button", { type: "button", className: "btn3d mini" + ((settings.currency || "TJS") === code ? " primary" : ""), textContent: label });
+        b.onclick = async () => { try { await save({ currency: code }); await refreshPlan(); renderSettings(); } catch (e) { Chat.add("woody", e.userMessage || "Не удалось сменить валюту.", true); } };
+        currencyRow.append(b);
+      }
+      body.append(currencyRow, note("Сомони — перевод и ручная проверка; при выборе рублей оплата автоматически проходит через Telegram Stars; доллары — Crypto Bot с автоматическим подтверждением."));
+
+      body.append(section("Подписка"));
+      const goPay = h("button", { className: "btn3d wide primary", textContent: "Перейти на платный тариф" });
+      goPay.onclick = () => openPlansModal();
+      body.append(goPay);
+      if (plan === "pro" || plan === "ultra") {
+        const per = usage.period === "year" ? "на год — безлимит" : "на месяц";
+        body.append(note(`Тариф ${plan.toUpperCase()} ${per}. Режимы — кнопка рядом с отправкой в чате.`));
+      }
+      body.append(note("Оплата: сомони/рубли подтверждаются администратором; USD — через Crypto Bot."));
+
+      };
+      const pTransfer = () => {
       body.append(section("Передача Woody"));
       const nfcBtn = h("button", { className: "btn3d wide", textContent: "NFC: передать на другой телефон" });
       nfcBtn.onclick = async () => {
@@ -384,16 +496,8 @@
       body.append(nfcBtn);
       body.append(note("Оба телефона с NFC (Android Chrome). Либо обычная ссылка/QR."));
 
-      body.append(section("Подписка"));
-      const goPay = h("button", { className: "btn3d wide primary", textContent: "Перейти на платный тариф" });
-      goPay.onclick = () => openPlansModal();
-      body.append(goPay);
-      if (plan === "pro" || plan === "ultra") {
-        const per = usage.period === "year" ? "на год — безлимит" : "на месяц";
-        body.append(note(`Тариф ${plan.toUpperCase()} ${per}. Режимы — кнопка рядом с отправкой в чате.`));
-      }
-      body.append(note("Оплата: сомони/рубли подтверждаются администратором; USD — через Crypto Bot."));
-
+      };
+      const pCommunity = () => {
       body.append(section("Наши Telegram-каналы"));
       const channel = h("a", { href: "https://t.imem.me/woodyaiapp", target: "_blank", rel: "noopener", className: "btn3d wide", textContent: "Подписаться на Woody AI" });
       const reviews = h("a", { href: "https://t.imem.me/woodyotzivv", target: "_blank", rel: "noopener", className: "btn3d wide", textContent: "Канал отзывов пользователей" });
@@ -418,11 +522,35 @@
       body.append(refBtn, refInfo); loadRef();
 
       body.append(section("Обратная связь"));
-      const wishBtn = h("button", { className: "btn3d wide", textContent: "💡 Пожелание по улучшению" });
+      const wishBtn = h("button", { className: "btn3d wide", innerHTML: ic("idea") + "<span>Пожелание по улучшению</span>" });
       wishBtn.onclick = () => { $("wish-ta").value = ""; $("wish-err").textContent = ""; $("wish-modal").classList.remove("hidden"); };
-      const donBtn = h("button", { className: "btn3d wide", textContent: "❤️ Пожертвовать" });
+      const donBtn = h("button", { className: "btn3d wide", innerHTML: ic("heart") + "<span>Пожертвовать на развитие</span>" });
       donBtn.onclick = openDonate;
       body.append(wishBtn, donBtn);
+      };
+
+      const SECTIONS = [
+        { id: "account", icon: "user", title: "Аккаунт", desc: "Имя, почта, тариф, привязка Telegram", build: pAccount },
+        { id: "jarvis", icon: "spark", title: "Jarvis и оформление", desc: "Тема, сводка дня, уведомления, экспорт чата", build: pJarvis },
+        { id: "voice", icon: "voice", title: "Голос", desc: "Озвучка ответов и тембр", build: pVoice },
+        { id: "devices", icon: "device", title: "Камера, микрофон и разрешения", desc: "Что Woody может делать на устройстве", build: pDevices },
+        { id: "memory", icon: "brain", title: "Память и обучение", desc: "Что помнит Woody и как учится", build: pMemory },
+        { id: "billing", icon: "card", title: "Тарифы и оплата", desc: "Подписка и валюта", build: pBilling },
+        { id: "transfer", icon: "share", title: "Передать Woody", desc: "QR, ссылка и NFC", build: pTransfer },
+        { id: "community", icon: "people", title: "Сообщество и помощь", desc: "Каналы, бонусы за друзей, пожелания", build: pCommunity },
+      ];
+      const cur = SECTIONS.find((x) => x.id === setPage);
+      if (!cur) {
+        setPage = null; title.textContent = "Настройки"; backBtn.classList.add("hidden");
+        for (const sec of SECTIONS) {
+          const b = h("button", { type: "button", className: "set-item", innerHTML: `<span class="set-ic">${ic(sec.icon)}</span><span class="set-tx"><b>${sec.title}</b><small>${sec.desc}</small></span><span class="set-go">${ic("chevron")}</span>` });
+          b.onclick = () => { setPage = sec.id; renderSettings(); };
+          body.append(b);
+        }
+        return;
+      }
+      title.textContent = cur.title; backBtn.classList.remove("hidden");
+      cur.build();
     } catch (e) {
       console.error("[Woody settings]", e);
       body.append(note("Не удалось загрузить настройки."));
@@ -658,7 +786,7 @@
   }
   dictationBtn.onclick = async () => {
     if (dictationRecorder && dictationRecorder.state === "recording") {
-      dictationRecorder.stop(); dictationBtn.textContent = "Обработка…"; dictationBtn.disabled = true; return;
+      dictationRecorder.stop(); dictationBtn.innerHTML = '<span class="cp-spin"></span>'; dictationBtn.disabled = true; return;
     }
     try {
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error("Запись аудио не поддерживается этим браузером.");
@@ -676,9 +804,9 @@
           Chat.add("user", "Диктант: " + result.original);
           Chat.add("woody", "Исправленный текст:\n" + result.corrected + (result.changes?.length ? "\n\nИсправления:\n" + result.changes.map(c => `• «${c.before}» → «${c.after}»: ${c.reason}`).join("\n") : "\n\nОшибок для исправления не обнаружено."));
         } catch (err) { Chat.add("woody", err.userMessage || err.message || "Не удалось обработать диктант.", true); }
-        finally { dictationStream?.getTracks().forEach(t => t.stop()); dictationStream = null; dictationRecorder = null; dictationBtn.disabled = false; dictationBtn.textContent = "🎙"; }
+        finally { dictationStream?.getTracks().forEach(t => t.stop()); dictationStream = null; dictationRecorder = null; dictationBtn.disabled = false; dictationBtn.innerHTML = ICON_MIC; }
       };
-      dictationRecorder.start(1000); dictationBtn.textContent = "■"; dictationBtn.title = "Остановить диктант";
+      dictationRecorder.start(1000); dictationBtn.innerHTML = ICON_STOP; dictationBtn.title = "Остановить диктант";
     } catch (err) { dictationStream?.getTracks().forEach(t => t.stop()); dictationStream = null; Chat.add("woody", err.message || "Нет доступа к микрофону.", true); }
   };
   const oldRenderModesMenu = renderModesMenu;
@@ -721,33 +849,38 @@
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
 
   // --- проверка новой версии после деплоя ---
-  const LOCAL_VER = "0.7.5";
+  // Версию, которую пользователь уже установил, помним в localStorage: после одного нажатия «Обновить» окно больше не возвращается.
+  const VER_KEY = "woody_applied_ver";
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* приватный режим */ } };
+  let memVer = null, updateShown = false;     // memVer — запасной вариант, если localStorage недоступен
+  const applied = () => lsGet(VER_KEY) || memVer;
+  const markApplied = (v) => { memVer = v; lsSet(VER_KEY, v); };
+  const justUpdated = location.search.includes("nocache=");
+  if (justUpdated) history.replaceState(null, "", location.pathname + location.hash);
   async function checkUpdate() {
+    if (updateShown) return;
     try {
       const r = await fetch("/api/version", { cache: "no-store" });
       if (!r.ok) return;
-      const data = await r.json();
-      if (data && data.version && data.version !== LOCAL_VER) {
-        const el = $("update-banner");
-        if (!el) return;
-        el.classList.add("show");
-        $("update-btn").onclick = async () => {
-          try {
-            if (navigator.serviceWorker) {
-              const regs = await navigator.serviceWorker.getRegistrations();
-              await Promise.all(regs.map((r) => r.unregister()));
-            }
-            if (window.caches) {
-              const ks = await caches.keys();
-              await Promise.all(ks.map((k) => caches.delete(k)));
-            }
-          } catch (_) {}
-          location.href = location.origin + "/?nocache=" + Date.now();
-        };
-      }
-    } catch (_) {}
+      const data = await r.json(); if (!data || !data.version) return;
+      // Первый запуск или сразу после обновления — просто запоминаем версию, ничего не показываем.
+      if (!applied() || justUpdated) { markApplied(data.version); return; }
+      if (data.version === applied()) return;
+      const el = $("update-banner"); if (!el) return;
+      updateShown = true; el.classList.add("show");
+      $("update-btn").onclick = async () => {
+        $("update-btn").disabled = true; $("update-btn").textContent = "Обновляю…";
+        markApplied(data.version);   // запоминаем до перезагрузки: баннер больше не вернётся
+        try {
+          if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((x) => x.unregister())); }
+          if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); }
+        } catch (_) { /* не критично */ }
+        location.replace(location.origin + "/?nocache=" + Date.now());
+      };
+    } catch (_) { /* нет сети — проверим позже */ }
   }
-  setInterval(checkUpdate, 60000);
+  setInterval(checkUpdate, 120000);
   setTimeout(checkUpdate, 8000);
 
   boot();

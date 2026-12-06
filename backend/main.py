@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.8.0", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.8.1", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -358,7 +358,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.8.0", "build": "2026-12-06-jarvis"}
+    return {"version": "0.8.1", "build": "2026-12-06b"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -833,7 +833,7 @@ async def _see(body: ChatBody, user: User, db: Session, chat: ChatSession) -> di
         raise HTTPException(422, {"code": "bad_image", "message": "Нужно изображение."})
     memory = MemoryService(db)
     memory.chat_id = chat.id
-    memory.add_message(user.id, "USER", "📷 " + body.text.strip(), body.source)
+    memory.add_message(user.id, "USER", "Фото: " + body.text.strip(), body.source)
     messages = [
         {"role": "system", "content": f"Ты — Woody, дружелюбный помощник. Пользователя зовут {user.name}. Внимательно рассмотри изображение, распознай что на нём "
                                       "(предметы, люди в общих чертах, текст, код, ошибки) и ответь по-русски по делу. Если на фото код или задача — реши её."},

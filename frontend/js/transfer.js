@@ -49,7 +49,7 @@ const Transfer = (() => {
   async function join(token, ui) {
     try { await Api.request("/transfer/check", { method: "POST", body: JSON.stringify({ token }) }); }
     catch (e) { ui.error(e.userMessage || "Не удалось подключиться к Woody."); return false; }
-    await ui.greet(["Привет! Я Woody 👋", "Мы ещё не знакомы.", "Как тебя зовут?"]);
+    await ui.greet(["Привет! Я Woody", "Мы ещё не знакомы.", "Как тебя зовут?"]);
     const name = await ui.askName();
     try {
       const res = await Api.request("/transfer/redeem", { method: "POST", body: JSON.stringify({ token, name }) });

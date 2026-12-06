@@ -70,14 +70,14 @@ const Device = (() => {
     { re: /(сфотографируй|сделай (?:фото|снимок|селфи))/i,
       run: async () => {
         const img = HandTracker.snapshot();
-        if (!img) return { reply: "Камера сейчас выключена. Включи её кнопкой 👁 или скажи «включи камеру»." };
+        if (!img) return { reply: "Камера сейчас выключена. Включи её кнопкой камеры или скажи «включи камеру»." };
         return { reply: "Готово, снимок только у тебя на экране — я его нигде не сохраняю.", image: img };
       } },
 
     { re: /(что ты видишь|что видишь|что на камере|посмотри на меня|кто передо мной|опиши.{0,12}(видишь|кадр))/i,
       run: async (m, text) => {
         const img = HandTracker.snapshot();
-        if (!img) return { reply: "Камера сейчас выключена. Включи её кнопкой 👁, и я посмотрю." };
+        if (!img) return { reply: "Камера сейчас выключена. Включи её кнопкой камеры, и я посмотрю." };
         const res = await Api.request("/see", { method: "POST", body: JSON.stringify({ image: img, question: text.slice(0, 280) }) });
         return { reply: res.reply };
       } },
