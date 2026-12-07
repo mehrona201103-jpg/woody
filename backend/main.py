@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.12.4", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.12.5", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -106,7 +106,7 @@ async def require_token(request: Request, call_next):
     path = request.url.path
     # Публичны: health, страницы и проверка/погашение transfer-токена (их защищает сам одноразовый токен).
     public = (path in ("/api/health", "/api/version", "/api/admin/telegram", "/api/admin/bot-status", "/api/admin/setup-webhook") or path in ("/api/transfer/check", "/api/transfer/redeem")
-              or path.startswith("/api/auth/") or path == "/api/tts/greeting" or path == "/api/crypto/webhook")
+              or path.startswith("/api/auth/") or path.startswith("/api/admin/") or path == "/api/tts/greeting" or path == "/api/crypto/webhook")
     if settings.access_token and path.startswith("/api/") and not public:
         supplied = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         authorized = hmac.compare_digest(supplied, settings.access_token)
@@ -426,7 +426,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.4", "build": "2026-12-07-3d"}
+    return {"version": "0.12.5", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -583,7 +583,7 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
     tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
     brain = Mind(db).stats()
     return {
-        "now": now.isoformat(), "version": "0.12.4",
+        "now": now.isoformat(), "version": "0.12.5",
         "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
                   "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
                   "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,
