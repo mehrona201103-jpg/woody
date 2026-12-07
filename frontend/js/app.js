@@ -327,6 +327,7 @@
     spark: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>',
     card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
     share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.7l6.8-4.4M8.6 13.3l6.8 4.4"/>',
+    star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
     people: '<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0M16 4.5a3.5 3.5 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/>',
     chevron: '<path d="M9 6l6 6-6 6"/>',
     back: '<path d="M15 18l-6-6 6-6"/>',
@@ -565,6 +566,11 @@
       body.append(wishBtn, donBtn);
       };
 
+      const pReview = () => {
+        body.append(section("Оценить Woody"));
+        body.append(note("Выбери звёзды, напиши причину и нажми «Опубликовать»: отзыв сразу уйдёт в наш Telegram-канал."));
+        body.append(Review.form());
+      };
       const SECTIONS = [
         { id: "account", icon: "user", title: "Аккаунт", desc: "Имя, почта, тариф, привязка Telegram", build: pAccount },
         { id: "jarvis", icon: "spark", title: "Jarvis и оформление", desc: "Тема, сводка дня, уведомления, экспорт чата", build: pJarvis },
@@ -573,6 +579,7 @@
         { id: "memory", icon: "brain", title: "Память и обучение", desc: "Что помнит Woody и как учится", build: pMemory },
         { id: "billing", icon: "card", title: "Тарифы и оплата", desc: "Подписка и валюта", build: pBilling },
         { id: "transfer", icon: "share", title: "Передать Woody", desc: "QR, ссылка и NFC", build: pTransfer },
+        { id: "review", icon: "star", title: "Оценить Woody", desc: "Поставь звёзды и напиши отзыв", build: pReview },
         { id: "community", icon: "people", title: "Сообщество и помощь", desc: "Каналы, бонусы за друзей, пожелания", build: pCommunity },
       ];
       const cur = SECTIONS.find((x) => x.id === setPage);

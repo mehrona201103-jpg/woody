@@ -54,6 +54,7 @@ class User(Base):
     referred_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     referral_terms_accepted: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class UserSession(Base):

@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.12.3", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.12.4", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -127,10 +127,13 @@ def get_user_optional(
 ) -> User | None:
     user = find_user_by_secret(db, x_woody_session)
     if user is not None:
-        now = datetime.utcnow()
-        if user.last_seen is None or (now - user.last_seen).total_seconds() > 60:
-            user.last_seen = now
-            db.commit()
+        try:
+            now = datetime.utcnow()
+            if getattr(user, "last_seen", None) is None or (now - user.last_seen).total_seconds() > 60:
+                user.last_seen = now
+                db.commit()
+        except Exception:  # noqa: BLE001 — статистика онлайна не должна ломать вход
+            db.rollback()
     return user
 
 
@@ -423,7 +426,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.3", "build": "2026-12-07-3d"}
+    return {"version": "0.12.4", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -580,7 +583,7 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
     tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
     brain = Mind(db).stats()
     return {
-        "now": now.isoformat(), "version": "0.12.3",
+        "now": now.isoformat(), "version": "0.12.4",
         "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
                   "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
                   "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,
@@ -852,6 +855,38 @@ async def api_feedback(body: FeedbackBody, user: User = Depends(require_user), d
     try: notified = await notify_feedback(row, user)
     except Exception as exc: logger.warning("feedback notify failed: %s", exc)
     return {"ok": True, "notified": notified, "message": "Спасибо! Пожелание сохранено."}
+
+
+class ReviewBody(BaseModel):
+    stars: int = Field(ge=1, le=5)
+    text: str = Field(min_length=3, max_length=1000)
+
+
+@app.post("/api/review")
+async def api_review(body: ReviewBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    """Отзыв со звёздами: сохраняем и публикуем в Telegram-канал отзывов (бот должен быть админом канала)."""
+    from datetime import timedelta
+    since = datetime.utcnow() - timedelta(days=1)
+    recent = db.scalar(select(func.count()).select_from(Feedback).where(Feedback.user_id == user.id, Feedback.created_at >= since, Feedback.text.like("%/5%"))) or 0
+    if recent >= 3:
+        raise HTTPException(429, {"code": "review_limit", "message": "Сегодня ты уже оставил несколько отзывов. Спасибо!"})
+    text = body.text.strip()
+    db.add(Feedback(user_id=user.id, text=f"{'★' * body.stars}{'☆' * (5 - body.stars)} {body.stars}/5 — {text}"))
+    db.commit()
+    published = False
+    token = _tg_login_token() or bot_token()
+    chat = (os.getenv("REVIEWS_CHAT") or "@woodyotzivv").strip()
+    if token:
+        msg = f"{'⭐' * body.stars}{'▫️' * (5 - body.stars)}  {body.stars}/5\n\n{text}\n\n— {user.name}"
+        try:
+            async with httpx.AsyncClient(timeout=12) as c:
+                r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat, "text": msg[:4000], "disable_web_page_preview": True})
+            published = r.status_code == 200
+            if not published:
+                logger.warning("review publish failed: HTTP %s %s", r.status_code, r.text[:200])
+        except httpx.HTTPError as exc:
+            logger.warning("review publish failed: %s", type(exc).__name__)
+    return {"ok": True, "published": published}
 
 
 @app.post("/api/donations")

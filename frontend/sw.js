@@ -1,5 +1,5 @@
 /* Woody SW — жёсткий сброс кэша при каждой новой версии */
-const CACHE = "woody-shell-v0123";
+const CACHE = "woody-shell-v0124";
 self.addEventListener("install", (e) => {
   self.skipWaiting();
 });
