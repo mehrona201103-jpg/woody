@@ -266,3 +266,12 @@ Webhook должен быть доступен снаружи по `PUBLIC_BASE_
 
 ### Админ-панель
 Во вкладке «Пользователи» доступны карточка пользователя, выдача Pro, снятие тарифа, блокировка/разблокировка и отправка сообщения в привязанный Telegram. Команда бота `/users` показывает почту, тариф, статус и Telegram-контакт; команды `/block_ID`, `/unblock_ID`, `/pro_ID`, `/free_ID` управляют аккаунтом.
+
+## Админ-панель (v0.12.3)
+Адрес: `/admin`. Вход по почте и паролю из Railway → Variables:
+- `ADMIN_EMAIL` (по умолчанию `admin07@gmail.com`)
+- `ADMIN_PASSWORD` (обязательно, в коде пароль не хранится)
+- `PAID_TOKEN_BUDGET` (необязательно) — сколько токенов куплено у OpenAI, чтобы панель показывала остаток.
+
+## Вход через Telegram
+Переменные: `BOT_TOKEN` (или `TELEGRAM_BOT_TOKEN`), `TELEGRAM_BOT_USERNAME`. В @BotFather: `/setdomain` → бот → `woodyai.up.railway.app`.

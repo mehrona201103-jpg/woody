@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.12.2", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.12.3", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -125,7 +125,13 @@ async def require_token(request: Request, call_next):
 def get_user_optional(
     x_woody_session: str | None = Header(default=None), db: Session = Depends(get_db)
 ) -> User | None:
-    return find_user_by_secret(db, x_woody_session)
+    user = find_user_by_secret(db, x_woody_session)
+    if user is not None:
+        now = datetime.utcnow()
+        if user.last_seen is None or (now - user.last_seen).total_seconds() > 60:
+            user.last_seen = now
+            db.commit()
+    return user
 
 
 def require_user(user: User | None = Depends(get_user_optional), db: Session = Depends(get_db)) -> User:
@@ -417,16 +423,185 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.2", "build": "2026-12-07-3d"}
+    return {"version": "0.12.3", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка
+def _db_is_pg() -> bool:
+    return "postgres" in (getattr(settings, "database_url", "") or "").lower()
+
+
+ADMIN_TTL = 12 * 3600
+_ADMIN_FAILS: dict[str, list[float]] = {}
+
+
+def _admin_secret() -> bytes:
+    import hashlib
+    return hashlib.sha256(("woody-admin|" + (os.getenv("ADMIN_PASSWORD") or "") + "|" + (os.getenv("ADMIN_PANEL_KEY") or "")).encode()).digest()
+
+
+def _admin_token_make() -> str:
+    import hashlib, hmac, time
+    exp = str(int(time.time()) + ADMIN_TTL)
+    return exp + "." + hmac.new(_admin_secret(), exp.encode(), hashlib.sha256).hexdigest()
+
+
+def _admin_token_ok(tok: str) -> bool:
+    import hashlib, hmac, time
+    try:
+        exp, sig = tok.split(".", 1)
+        good = hmac.new(_admin_secret(), exp.encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(sig, good) and int(exp) > time.time() and bool(os.getenv("ADMIN_PASSWORD"))
+    except (ValueError, AttributeError):
+        return False
+
+
+class AdminLoginBody(BaseModel):
+    email: str = Field(max_length=200)
+    password: str = Field(max_length=200)
+
+
+@app.post("/api/admin/login")
+def admin_login(body: AdminLoginBody, request: Request) -> dict:
+    """Вход в админ-панель: почта и пароль берутся из Variables (ADMIN_EMAIL, ADMIN_PASSWORD), а не из кода."""
+    import hmac, time
+    ip = request.client.host if request.client else "?"
+    now = time.time()
+    fails = [t for t in _ADMIN_FAILS.get(ip, []) if now - t < 600]
+    if len(fails) >= 6:
+        raise HTTPException(429, {"code": "admin_throttle", "message": "Слишком много попыток. Подожди 10 минут."})
+    admin_email = (os.getenv("ADMIN_EMAIL") or "admin07@gmail.com").strip().lower()
+    pw = os.getenv("ADMIN_PASSWORD") or ""
+    if not pw:
+        raise HTTPException(503, {"code": "admin_off", "message": "Добавь переменную ADMIN_PASSWORD в Railway → Variables."})
+    ok = hmac.compare_digest(body.email.strip().lower(), admin_email) & hmac.compare_digest(body.password, pw)
+    if not ok:
+        _ADMIN_FAILS[ip] = fails + [now]
+        raise HTTPException(401, {"code": "admin_auth", "message": "Неверная почта или пароль."})
+    _ADMIN_FAILS.pop(ip, None)
+    return {"token": _admin_token_make(), "expires_in": ADMIN_TTL}
+
+
 def _admin_auth(request: Request) -> None:
-    import os, hmac
+    import hmac
+    tok = (request.headers.get("x-admin-token") or "").strip()
+    if tok and _admin_token_ok(tok):
+        return
     key = (request.headers.get("x-admin-key") or "").strip()
     expected = (os.getenv("ADMIN_PANEL_KEY") or settings.access_token or "").strip()
-    if not expected or not key or not hmac.compare_digest(key, expected):
-        raise HTTPException(401, {"code": "admin_auth", "message": "Неверный ключ админки"})
+    if expected and key and hmac.compare_digest(key, expected):
+        return
+    raise HTTPException(401, {"code": "admin_auth", "message": "Нужен вход в админ-панель"})
+
+
+def _record_usage(provider: str, paid: bool, pt: int, ct: int) -> None:
+    from backend.database.models import ApiUsage
+    day = datetime.utcnow().strftime("%Y-%m-%d")
+    with SessionLocal() as s2:
+        row = s2.scalar(select(ApiUsage).where(ApiUsage.day == day, ApiUsage.provider == provider))
+        if row is None:
+            row = ApiUsage(day=day, provider=provider, paid=paid, calls=0, prompt_tokens=0, completion_tokens=0)
+            s2.add(row)
+        row.calls += 1; row.prompt_tokens += pt; row.completion_tokens += ct
+        s2.commit()
+
+
+import backend.core.ai_router as _ai_router_mod  # noqa: E402
+_ai_router_mod.usage_sink = _record_usage
+
+
+_TG_CACHE: dict = {"t": 0.0, "v": None}
+
+
+async def _tg_bot_state() -> dict:
+    import time
+    if time.time() - _TG_CACHE["t"] < 60 and _TG_CACHE["v"] is not None:
+        return _TG_CACHE["v"]
+    token = _tg_login_token()
+    out: dict = {"configured": bool(token)}
+    if token:
+        try:
+            async with httpx.AsyncClient(timeout=8) as c:
+                me = (await c.get(f"https://api.telegram.org/bot{token}/getMe")).json()
+                wh = (await c.get(f"https://api.telegram.org/bot{token}/getWebhookInfo")).json()
+            r = me.get("result") or {}
+            w = wh.get("result") or {}
+            out.update({"ok": bool(me.get("ok")), "username": r.get("username"), "id": r.get("id"), "webhook": w.get("url") or None,
+                        "pending": w.get("pending_update_count", 0), "last_error": w.get("last_error_message"), "domain_hint": os.getenv("PUBLIC_BASE_URL") or None})
+        except Exception as exc:  # noqa: BLE001
+            out.update({"ok": False, "error": type(exc).__name__})
+    _TG_CACHE.update(t=time.time(), v=out)
+    return out
+
+
+@app.get("/api/admin/panel/overview")
+async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dict:
+    _admin_auth(request)
+    from datetime import timedelta
+    from backend.database.models import ApiUsage, Conversation
+    now = datetime.utcnow()
+    day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    days = [(day0 - timedelta(days=i)) for i in range(13, -1, -1)]
+    keys = [d.strftime("%Y-%m-%d") for d in days]
+
+    def per_day(col, extra=None) -> list[int]:
+        q = select(func.strftime("%Y-%m-%d", col) if not _db_is_pg() else func.to_char(col, "YYYY-MM-DD"), func.count()).where(col >= days[0])
+        if extra is not None:
+            q = q.where(extra)
+        m = dict(db.execute(q.group_by(1)).all())
+        return [int(m.get(k, 0)) for k in keys]
+
+    def cnt(model, *conds) -> int:
+        return int(db.scalar(select(func.count()).select_from(model).where(*conds)) or 0)
+
+    users_n = cnt(User)
+    online = cnt(User, User.last_seen >= now - timedelta(minutes=5))
+    active_day = cnt(User, User.last_seen >= now - timedelta(days=1))
+    plans = {k: cnt(User, User.plan == k) for k in ("pro", "ultra")}
+    plans["free"] = max(0, users_n - plans["pro"] - plans["ultra"])
+    usage_rows = db.scalars(select(ApiUsage).where(ApiUsage.day >= keys[0])).all()
+    tok_by_day = {k: 0 for k in keys}
+    paid_by_day = {k: 0 for k in keys}
+    by_provider: dict[str, int] = {}
+    for u in usage_rows:
+        t = (u.prompt_tokens or 0) + (u.completion_tokens or 0)
+        tok_by_day[u.day] = tok_by_day.get(u.day, 0) + t
+        if u.paid:
+            paid_by_day[u.day] = paid_by_day.get(u.day, 0) + t
+        by_provider[u.provider + (" (платный)" if u.paid else "")] = by_provider.get(u.provider + (" (платный)" if u.paid else ""), 0) + t
+    paid_total = int(db.scalar(select(func.coalesce(func.sum(ApiUsage.prompt_tokens + ApiUsage.completion_tokens), 0)).where(ApiUsage.paid == True)) or 0)  # noqa: E712
+    free_total = int(db.scalar(select(func.coalesce(func.sum(ApiUsage.prompt_tokens + ApiUsage.completion_tokens), 0)).where(ApiUsage.paid == False)) or 0)  # noqa: E712
+    try:
+        budget = int(float(os.getenv("PAID_TOKEN_BUDGET") or 0))
+    except ValueError:
+        budget = 0
+    paid_month = int(db.scalar(select(func.coalesce(func.sum(ApiUsage.prompt_tokens + ApiUsage.completion_tokens), 0)).where(ApiUsage.paid == True, ApiUsage.day >= now.strftime("%Y-%m-01"))) or 0)  # noqa: E712
+    pending = cnt(PaymentRequest, PaymentRequest.status == "pending", PaymentRequest.plan != "donate")
+    tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
+    brain = Mind(db).stats()
+    return {
+        "now": now.isoformat(), "version": "0.12.3",
+        "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
+                  "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
+                  "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,
+                  "brain": brain.get("total", 0), "providers": len(router.status()), "persistent": bool(settings.persistent)},
+        "series": {"labels": [d.strftime("%d.%m") for d in days], "registrations": per_day(User.created_at),
+                   "messages": per_day(Conversation.created_at, Conversation.role == "USER"),
+                   "telegram": per_day(TelegramBinding.created_at), "tokens": [tok_by_day[k] for k in keys], "paid_tokens": [paid_by_day[k] for k in keys]},
+        "plans": plans, "tokens_by_provider": by_provider,
+        "paid": {"used_total": paid_total, "used_month": paid_month, "free_total": free_total, "budget": budget or None,
+                 "remaining": (max(0, budget - paid_total) if budget else None), "has_paid": router.has_paid() if hasattr(router, "has_paid") else any(getattr(p, "is_openai", False) for p in router.providers)},
+        "brain": brain, "providers": router.status(), "telegram": await _tg_bot_state(),
+    }
+
+
+@app.get("/api/admin/panel/payments/{pid}/receipt")
+def admin_receipt(pid: int, request: Request, db: Session = Depends(get_db)) -> dict:
+    _admin_auth(request)
+    row = db.get(PaymentRequest, pid)
+    if row is None:
+        raise HTTPException(404, "Заявка не найдена")
+    return {"receipt": row.receipt_data or ""}
 
 
 @app.get("/api/admin/panel/stats")

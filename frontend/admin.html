@@ -3,109 +3,314 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="robots" content="noindex,nofollow"/>
 <title>Woody Admin</title>
 <style>
-:root{--bg:#0b0d12;--card:#151922;--line:#2a3140;--txt:#e8ecf4;--mut:#8b93a7;--acc:#3de0ff;--ok:#34d399;--bad:#f87171;--warn:#fbbf24}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--txt);padding:16px}
-h1{font-size:20px;margin:0 0 12px}h2{font-size:15px;margin:18px 0 8px;color:var(--acc)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.stat{flex:1;min-width:100px;background:#0f131a;border-radius:10px;padding:10px;text-align:center}
-.stat b{display:block;font-size:22px}.stat span{font-size:12px;color:var(--mut)}
-button,.btn{background:var(--acc);color:#04122e;border:0;border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer}
-button.ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}
-button.ok{background:var(--ok);color:#042}button.bad{background:var(--bad);color:#fff}
-input,textarea{width:100%;background:#0f131a;border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--txt);margin:4px 0 8px}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
-th{color:var(--mut);font-weight:500}.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;background:#1e2430}
-.tag.pro{background:#1e3a5f;color:#93c5fd}.tag.ultra{background:#3b1220;color:#fda4af}.tag.free{background:#1a1f2a;color:#9ca3af}
+:root{--bg:#0a0d14;--side:#0e121b;--card:#131824;--card2:#0f131c;--line:#232b3b;--txt:#e8ecf4;--mut:#8b95ab;--acc:#3de0ff;--acc2:#8b5cf6;--pink:#f472b6;--ok:#34d399;--bad:#f87171;--warn:#fbbf24}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+button{font:inherit;cursor:pointer}
+.hidden{display:none!important}
+/* вход */
+#login{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(800px 400px at 50% -10%,rgba(61,224,255,.14),transparent),var(--bg)}
+.lg{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.lg h1{margin:0 0 4px;font-size:22px}.lg p{margin:0 0 18px;color:var(--mut)}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
+input,textarea,select{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--txt);font:inherit;outline:0}
+input:focus,textarea:focus,select:focus{border-color:var(--acc)}
+.btn{background:linear-gradient(135deg,var(--acc),#12a4ee);color:#03233a;border:0;border-radius:10px;padding:9px 14px;font-weight:700}
+.btn.full{width:100%;margin-top:16px;padding:12px}
+.btn.ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}
+.btn.ok{background:var(--ok);color:#052e1c}.btn.bad{background:var(--bad);color:#fff}.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
+#lmsg{color:var(--bad);min-height:20px;margin-top:10px;font-size:13px}
+/* каркас */
+#app{display:flex;min-height:100%}
+aside{width:224px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.brand{font-weight:800;font-size:17px;padding:4px 10px 14px;display:flex;align-items:center;gap:9px}
+.brand i{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc)}
+.nav{display:flex;align-items:center;gap:10px;background:none;border:0;color:var(--mut);padding:10px 12px;border-radius:10px;text-align:left;width:100%}
+.nav:hover{background:rgba(255,255,255,.04);color:var(--txt)}
+.nav.on{background:rgba(61,224,255,.12);color:var(--acc)}
+.nav svg{width:18px;height:18px;flex:none}
+.nav .bd{margin-left:auto;background:var(--bad);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;font-weight:700}
+.spacer{flex:1}
+main{flex:1;min-width:0;padding:20px 24px 40px;max-width:1280px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+.top h1{margin:0;font-size:22px;flex:1}
+.live{display:inline-flex;align-items:center;gap:7px;color:var(--mut);font-size:12px}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pl 1.6s ease-in-out infinite}
+@keyframes pl{50%{opacity:.3}}
+.grid{display:grid;gap:14px}
+.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:2fr 1fr}.g22{grid-template-columns:1fr 1fr}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+.card h3{margin:0 0 12px;font-size:13px;color:var(--mut);font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kpi{position:relative;overflow:hidden}
+.kpi b{display:block;font-size:30px;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--mut)}
+.kpi:after{content:"";position:absolute;right:-30px;top:-30px;width:90px;height:90px;border-radius:50%;background:var(--c,var(--acc));opacity:.12}
+.kpi .d{font-size:12px;margin-top:4px;color:var(--mut)}
+.chart{width:100%;height:190px;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--mut)}
+.legend span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--c);margin-right:6px}
+.donutbox{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.donutbox svg{width:150px;height:150px;flex:none}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{color:var(--mut);font-weight:600;font-size:12px}
+tr:hover td{background:rgba(255,255,255,.02)}
+.scroll{overflow-x:auto}
+.tag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;background:#1c2331;color:#aab4c8}
+.tag.pro{background:#1e3a5f;color:#93c5fd}.tag.ultra{background:#3b1220;color:#fda4af}
 .tag.pending{background:#3b2f0a;color:var(--warn)}.tag.approved{background:#0f2e1a;color:var(--ok)}.tag.rejected{background:#3b1212;color:var(--bad)}
-#login{max-width:360px;margin:40px auto}.hidden{display:none}#msg{color:var(--bad);min-height:18px;font-size:13px}
-.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.tabs button{background:#1a2030;color:var(--txt)}
-.tabs button.on{background:var(--acc);color:#04122e}
+.tag.blocked{background:#3b1212;color:var(--bad)}.tag.on{background:#0f2e1a;color:var(--ok)}
+.bar{height:10px;border-radius:6px;background:var(--card2);overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .6s}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--mut)}
+.empty{padding:30px;text-align:center;color:var(--mut)}
+.fb{padding:12px 0;border-bottom:1px solid var(--line)}.fb:last-child{border:0}
+.fb b{color:var(--acc)}.fb p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.modal{position:fixed;inset:0;background:rgba(3,6,14,.78);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+.modal .box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;max-width:520px;width:100%;max-height:90vh;overflow:auto}
+.modal img{max-width:100%;border-radius:10px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1c2331;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:60;animation:up .25s}
+@keyframes up{from{opacity:0;transform:translate(-50%,10px)}}
+.menu-btn{display:none}
+@media(max-width:980px){.g4{grid-template-columns:repeat(2,1fr)}.g3,.g2,.g22{grid-template-columns:1fr}}
+@media(max-width:760px){
+  aside{position:fixed;left:0;top:0;z-index:40;transform:translateX(-100%);transition:transform .25s;width:250px}
+  aside.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}
+  main{padding:14px 14px 40px}.menu-btn{display:inline-block}
+  .kpi b{font-size:24px}
+}
 </style>
 </head>
 <body>
-<div id="login" class="card">
-  <h1>Woody Admin</h1>
-  <p style="color:var(--mut);font-size:13px">Введи WOODY_ACCESS_TOKEN или ADMIN_PANEL_KEY</p>
-  <input id="key" type="password" placeholder="Секретный ключ"/>
-  <button id="go">Войти</button>
-  <p id="msg"></p>
-</div>
-<div id="app" class="hidden">
-  <div class="row" style="justify-content:space-between;margin-bottom:12px">
-    <h1>Woody Admin</h1>
-    <button class="ghost" id="out">Выйти</button>
-  </div>
-  <div class="tabs" id="tabs">
-    <button data-t="stats" class="on">Статистика</button>
-    <button data-t="users">Пользователи</button>
-    <button data-t="pay">Заявки</button>
-    <button data-t="don">Пожертвования</button>
-    <button data-t="fb">Идеи</button>
-    <button data-t="set">Реквизиты</button>
-  </div>
-  <div id="view"></div>
-</div>
-<script>
-const K='woody_admin_key';
-const key=()=>localStorage.getItem(K)||'';
-const api=async(path,opts={})=>{
-  const h={'Content-Type':'application/json','X-Admin-Key':key()};
-  const r=await fetch('/api/admin/panel'+path,{...opts,headers:{...h,...(opts.headers||{})}});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(j.detail?.message||j.detail||r.statusText);
-  return j;
-};
-const $=id=>document.getElementById(id);
-const tag=(s,c)=>`<span class="tag ${c||s}">${s}</span>`;
-$('go').onclick=async()=>{
-  localStorage.setItem(K,$('key').value.trim());
-  try{await api('/stats');$('login').classList.add('hidden');$('app').classList.remove('hidden');show('stats');}
-  catch(e){$('msg').textContent=e.message||'Неверный ключ';}
-};
-$('out').onclick=()=>{localStorage.removeItem(K);location.reload();};
-if(key()){api('/stats').then(()=>{$('login').classList.add('hidden');$('app').classList.remove('hidden');show('stats');}).catch(()=>{});}
-document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');show(b.dataset.t);
-});
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function openUser(id){const d=await api('/users/'+id);const box=$('user-detail');box.innerHTML=`<div class="card"><h2>${esc(d.name)} · #${d.id}</h2><p>Email: ${esc(d.email||'—')}</p><p>Тариф: ${esc(d.plan)} · до ${esc(d.plan_until||'—')}</p><p>Telegram: ${esc(d.telegram_username?'@'+d.telegram_username:(d.telegram_phone||'не привязан'))}</p><div class="row"><button data-action="grant_plan">Выдать Pro</button><button data-action="revoke_plan" class="ghost">Снять доступ к тарифу</button><button data-action="${d.blocked?'unblock':'block'}" class="${d.blocked?'ok':'bad'}">${d.blocked?'Разблокировать':'Заблокировать'}</button><button data-action="message" class="ghost">Написать в Telegram</button></div></div>`;
-box.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{const a=b.dataset.action;if(a==='message'){const text=prompt('Сообщение пользователю:');if(!text)return;await api('/users/'+id+'/action',{method:'POST',body:JSON.stringify({action:a,text})});alert('Сообщение отправлено');return;}const payload={action:a};if(a==='grant_plan')payload.plan='pro';await api('/users/'+id+'/action',{method:'POST',body:JSON.stringify(payload)});await openUser(id);});}
+<section id="login">
+  <form class="lg" id="lform">
+    <h1>Woody Admin</h1><p>Вход для владельца приложения</p>
+    <label for="le">Почта</label><input id="le" type="email" autocomplete="username" required/>
+    <label for="lp">Пароль</label><input id="lp" type="password" autocomplete="current-password" required/>
+    <button class="btn full" type="submit">Войти</button>
+    <div id="lmsg" role="alert"></div>
+  </form>
+</section>
 
-async function show(t){
-  const v=$('view');v.innerHTML='Загрузка…';
-  try{
-    if(t==='stats'){const s=await api('/stats');v.innerHTML=`<div class="card row">
-      <div class="stat"><b>${s.users}</b><span>Users</span></div>
-      <div class="stat"><b>${s.free}</b><span>Free</span></div>
-      <div class="stat"><b>${s.pro}</b><span>Pro</span></div>
-      <div class="stat"><b>${s.ultra}</b><span>Ultra</span></div>
-      <div class="stat"><b>${s.pending_payments}</b><span>Pending</span></div>
-      <div class="stat"><b>${s.donations}</b><span>Donations</span></div>
-      <div class="stat"><b>${s.feedback}</b><span>Ideas</span></div>
-      <div class="stat"><b>${s.total_requests}</b><span>Requests</span></div>
-    </div>`;}
-    if(t==='users'){const u=await api('/users');v.innerHTML=`<div class="card"><table><tr><th>ID</th><th>Имя</th><th>План</th><th>Статус</th><th>Email</th><th>Telegram</th><th></th></tr>
-      ${u.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name||'')}</td><td>${tag(x.plan)}</td><td>${x.blocked?tag('blocked','rejected'):'Активен'}</td><td>${esc(x.email||'—')}</td><td>${esc(x.telegram_username?'@'+x.telegram_username:(x.telegram_phone||'—'))}</td><td><button class="ghost" data-user="${x.id}">Открыть</button></td></tr>`).join('')}</table></div><div id="user-detail"></div>`;
-      v.querySelectorAll('[data-user]').forEach(b=>b.onclick=()=>openUser(+b.dataset.user));}
-    if(t==='pay'){const p=await api('/payments');v.innerHTML=`<div class="card"><table><tr><th>#</th><th>User</th><th>Plan</th><th>Sum</th><th>Currency / method</th><th>Status</th><th></th></tr>
-      ${p.map(x=>`<tr><td>${x.id}</td><td>${x.user_name}</td><td>${x.plan}/${x.period}</td><td>${x.amount}</td><td>${x.currency||'TJS'} / ${x.method||'manual'}</td><td>${tag(x.status)}</td>
-      <td>${x.status==='pending'?`<button class="ok" data-a="${x.id}">Одобрить</button> <button class="bad" data-r="${x.id}">Отклонить</button>`:''}</td></tr>`).join('')}</table></div>`;
-      v.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{await api('/decide',{method:'POST',body:JSON.stringify({id:+b.dataset.a,approve:true})});show('pay');});
-      v.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{await api('/decide',{method:'POST',body:JSON.stringify({id:+b.dataset.r,approve:false})});show('pay');});}
-    if(t==='don'){const p=await api('/payments?plan=donate');v.innerHTML=`<div class="card"><table><tr><th>#</th><th>User</th><th>Sum</th><th>Status</th></tr>
-      ${p.map(x=>`<tr><td>${x.id}</td><td>${x.user_name}</td><td>${x.amount}</td><td>${tag(x.status)}</td></tr>`).join('')||'<tr><td colspan=4>Пусто</td></tr>'}</table></div>`;}
-    if(t==='fb'){const f=await api('/feedback');v.innerHTML=`<div class="card">${f.map(x=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><b>${x.user_name}</b> <span style="color:var(--mut);font-size:12px">${x.created_at||''}</span><p style="margin:6px 0 0">${(x.text||'').replace(/</g,'&lt;')}</p></div>`).join('')||'Пока нет идей'}</div>`;}
-    if(t==='set'){const s=await api('/settings');v.innerHTML=`<div class="card">
-      <label>Получатель</label><input id="holder" value="${(s.payment_holder||'').replace(/"/g,'&quot;')}"/>
-      <label>Реквизиты</label><textarea id="req" rows="3">${(s.payment_requisites||'').replace(/</g,'&lt;')}</textarea>
-      <label>Модераторы Telegram (chat id через запятую)</label><input id="mods" value="${(s.moderators||[]).join(',')}"/>
-      <button id="save">Сохранить</button><span id="sm" style="margin-left:8px;color:var(--ok)"></span></div>`;
-      $('save').onclick=async()=>{await api('/settings',{method:'POST',body:JSON.stringify({payment_holder:$('holder').value,payment_requisites:$('req').value,moderators:$('mods').value.split(',').map(x=>x.trim()).filter(Boolean)})});$('sm').textContent='Сохранено';};}
-  }catch(e){v.innerHTML='<div class="card" style="color:var(--bad)">'+e.message+'</div>';}
+<div id="app" class="hidden">
+  <aside id="side">
+    <div class="brand"><i></i>Woody Admin</div>
+    <button class="nav on" data-t="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg>Обзор</button>
+    <button class="nav" data-t="users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 8M22 21c0-3-2-5-4-5.5"/></svg>Пользователи</button>
+    <button class="nav" data-t="payments"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/></svg>Заявки<span class="bd hidden" id="bd-pay"></span></button>
+    <button class="nav" data-t="feedback"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>Отзывы и пожелания</button>
+    <button class="nav" data-t="ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>ИИ и токены</button>
+    <button class="nav" data-t="bot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3L2 11l7 2.5L11.5 21l3-5 5 4z"/></svg>Telegram-бот</button>
+    <button class="nav" data-t="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Настройки</button>
+    <div class="spacer"></div>
+    <a class="nav" href="/" style="text-decoration:none">← К приложению</a>
+    <button class="nav" id="logout">Выйти</button>
+  </aside>
+  <main>
+    <div class="top"><button class="btn ghost menu-btn" id="menu">☰</button><h1 id="title">Обзор</h1><span class="live"><i></i><span id="upd">—</span></span><button class="btn ghost sm" id="refresh">Обновить</button></div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString("ru-RU"));
+const short = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + " М" : n >= 1e3 ? (n / 1e3).toFixed(1) + " К" : String(n);
+let TOKEN = sessionStorage.getItem("woody_admin") || "", tab = "overview", OV = null, timer = 0;
+
+function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
+async function api(path, opts = {}) {
+  const r = await fetch("/api/admin" + path, { ...opts, headers: { "Content-Type": "application/json", "x-admin-token": TOKEN, ...(opts.headers || {}) } });
+  if (r.status === 401 && path !== "/login") { logout(); throw new Error("auth"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const d = j.detail; throw new Error((d && d.message) || (typeof d === "string" ? d : "Ошибка " + r.status)); }
+  return j;
 }
+
+/* ---------- графики (чистый SVG) ---------- */
+const COLORS = ["#3de0ff", "#8b5cf6", "#f472b6", "#34d399", "#fbbf24", "#f87171", "#60a5fa"];
+function lineChart(labels, series) {
+  const W = 640, H = 190, pl = 34, pb = 22, pt = 10, pr = 8;
+  const max = Math.max(1, ...series.flatMap((s) => s.data));
+  const nice = Math.ceil(max / 4 * 1.0001) * 4 || 4;
+  const x = (i) => pl + (i * (W - pl - pr)) / Math.max(1, labels.length - 1), y = (v) => pt + (H - pt - pb) * (1 - v / nice);
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const v = (nice / 4) * i; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#232b3b"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" fill="#8b95ab" font-size="10">${short(Math.round(v))}</text>`; }
+  labels.forEach((l, i) => { if (i % 2 === 0 || labels.length < 8) g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" fill="#8b95ab" font-size="10">${l}</text>`; });
+  const paths = series.map((s, k) => {
+    const pts = s.data.map((v, i) => [x(i), y(v)]);
+    const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+    const area = d + ` L${x(pts.length - 1)} ${y(0)} L${x(0)} ${y(0)} Z`;
+    return `<defs><linearGradient id="ga${k}${s.id || ""}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".35"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${area}" fill="url(#ga${k}${s.id || ""})"/><path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>` +
+      pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="${s.color}"><title>${labels[i]}: ${fmt(s.data[i])} — ${esc(s.name)}</title></circle>`).join("");
+  }).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}${paths}</svg>` +
+    `<div class="legend">${series.map((s) => `<span style="--c:${s.color}">${esc(s.name)}</span>`).join("")}</div>`;
+}
+function barChart(labels, data, color = "#8b5cf6", name = "") {
+  const W = 640, H = 190, pl = 34, pb = 22, pt = 10, pr = 8, max = Math.max(1, ...data), nice = Math.ceil(max / 4 * 1.0001) * 4 || 4;
+  const bw = (W - pl - pr) / labels.length, y = (v) => pt + (H - pt - pb) * (1 - v / nice);
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const v = (nice / 4) * i; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#232b3b"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" fill="#8b95ab" font-size="10">${short(Math.round(v))}</text>`; }
+  const bars = data.map((v, i) => `<rect x="${pl + i * bw + bw * 0.18}" y="${y(v)}" width="${bw * 0.64}" height="${Math.max(0, y(0) - y(v))}" rx="4" fill="${color}"><title>${labels[i]}: ${fmt(v)} ${esc(name)}</title></rect>` + ((i % 2 === 0) ? `<text x="${pl + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" fill="#8b95ab" font-size="10">${labels[i]}</text>` : "")).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}${bars}</svg>`;
+}
+function donut(entries, centerLabel = "") {
+  const total = entries.reduce((a, e) => a + e.v, 0), R = 52, C = 2 * Math.PI * R;
+  if (!total) return `<div class="empty">Пока нет данных</div>`;
+  let off = 0;
+  const segs = entries.filter((e) => e.v > 0).map((e, i) => {
+    const len = (e.v / total) * C, s = `<circle r="${R}" cx="75" cy="75" fill="none" stroke="${e.color || COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 75 75)"><title>${esc(e.k)}: ${fmt(e.v)}</title></circle>`;
+    off += len; return s;
+  }).join("");
+  return `<div class="donutbox"><svg viewBox="0 0 150 150"><circle r="${R}" cx="75" cy="75" fill="none" stroke="#0f131c" stroke-width="22"/>${segs}<text x="75" y="73" text-anchor="middle" fill="#e8ecf4" font-size="20" font-weight="700">${short(total)}</text><text x="75" y="90" text-anchor="middle" fill="#8b95ab" font-size="10">${esc(centerLabel)}</text></svg>
+    <div class="legend" style="flex-direction:column;margin:0">${entries.map((e, i) => `<span style="--c:${e.color || COLORS[i % COLORS.length]}">${esc(e.k)} — <b style="color:#e8ecf4">${fmt(e.v)}</b> (${Math.round((e.v / total) * 100)}%)</span>`).join("")}</div></div>`;
+}
+const kpi = (label, val, sub, c) => `<div class="card kpi" style="--c:${c || "var(--acc)"}"><small>${label}</small><b>${val}</b><div class="d">${sub || "&nbsp;"}</div></div>`;
+
+/* ---------- вкладки ---------- */
+async function loadOverview() { OV = await api("/panel/overview"); $("upd").textContent = "обновлено " + new Date().toLocaleTimeString("ru-RU"); const p = OV.cards.pending_payments; const b = $("bd-pay"); b.textContent = p; b.classList.toggle("hidden", !p); return OV; }
+const views = {
+  async overview() {
+    const o = await loadOverview(), c = o.cards, s = o.series;
+    return `<div class="grid g4">
+      ${kpi("Пользователей", fmt(c.users), "сегодня +" + c.new_today, "#3de0ff")}
+      ${kpi("Онлайн сейчас", fmt(c.online), "за сутки: " + fmt(c.active_day), "#34d399")}
+      ${kpi("Сообщений сегодня", fmt(c.messages_today), "всего: " + fmt(c.messages_total), "#8b5cf6")}
+      ${kpi("Заявок ждут", fmt(c.pending_payments), "отзывов: " + fmt(c.feedback), "#fbbf24")}</div>
+    <div class="grid g2" style="margin-top:14px">
+      <div class="card"><h3>Регистрации и сообщения · 14 дней</h3>${lineChart(s.labels, [{ name: "Регистрации", data: s.registrations, color: "#3de0ff", id: "r" }, { name: "Сообщения", data: s.messages, color: "#8b5cf6", id: "m" }])}</div>
+      <div class="card"><h3>Тарифы</h3>${donut([{ k: "Free", v: o.plans.free, color: "#64748b" }, { k: "Pro", v: o.plans.pro, color: "#60a5fa" }, { k: "Ultra", v: o.plans.ultra, color: "#f472b6" }], "польз.")}</div>
+    </div>
+    <div class="grid g22" style="margin-top:14px">
+      <div class="card"><h3>Токены ИИ по дням</h3>${barChart(s.labels, s.tokens, "#3de0ff", "токенов")}</div>
+      <div class="card"><h3>Платный OpenAI</h3>${paidBlock(o)}</div>
+    </div>
+    <div class="grid g3" style="margin-top:14px">
+      ${kpi("Знаний в мозге", fmt(c.brain), "самообучение + платные ответы", "#8b5cf6")}
+      ${kpi("Привязано Telegram", fmt(c.telegram_users), o.telegram.username ? "@" + esc(o.telegram.username) : "бот не настроен", "#229ed9")}
+      ${kpi("ИИ-провайдеров", fmt(c.providers), c.persistent ? "база сохраняется" : "база НЕ постоянная — подключи Volume", c.persistent ? "#34d399" : "#f87171")}
+    </div>`;
+  },
+  async users() {
+    const rows = await api("/panel/users");
+    window.__users = rows;
+    return `<div class="card"><div class="row" style="margin-bottom:12px"><input id="usq" placeholder="Поиск по имени или почте" style="max-width:320px"/><span class="muted">Всего показано: <b id="usn">${rows.length}</b></span></div><div class="scroll"><table><thead><tr><th>#</th><th>Имя</th><th>Почта</th><th>Тариф</th><th>Запросов</th><th>Создан</th><th></th></tr></thead><tbody id="ust"></tbody></table></div></div>`;
+  },
+  async payments() {
+    const rows = await api("/panel/payments");
+    return `<div class="card"><div class="scroll"><table><thead><tr><th>#</th><th>Кто</th><th>Тариф</th><th>Сумма</th><th>Метод</th><th>Статус</th><th>Дата</th><th></th></tr></thead><tbody>` +
+      (rows.map((r) => `<tr><td>${r.id}</td><td>${esc(r.user_name)}</td><td><span class="tag ${esc(r.plan)}">${esc(r.plan)}${r.period ? " · " + esc(r.period) : ""}</span></td><td>${fmt(r.amount)} ${esc(r.currency)}</td><td>${esc(r.method)}</td><td><span class="tag ${esc(r.status)}">${esc(r.status)}</span></td><td>${(r.created_at || "").slice(0, 16).replace("T", " ")}</td><td class="row">${r.has_receipt ? `<button class="btn ghost sm" data-rc="${r.id}">Чек</button>` : ""}${r.status === "pending" ? `<button class="btn ok sm" data-dec="${r.id}" data-a="1">Принять</button><button class="btn bad sm" data-dec="${r.id}" data-a="0">Отклонить</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">Заявок пока нет</td></tr>`) + `</tbody></table></div></div>`;
+  },
+  async feedback() {
+    const rows = await api("/panel/feedback");
+    return `<div class="card"><h3>Отзывы и пожелания (${rows.length})</h3>` + (rows.map((f) => `<div class="fb"><b>${esc(f.user_name)}</b> <span class="muted">· ${(f.created_at || "").slice(0, 16).replace("T", " ")}</span><p>${esc(f.text)}</p></div>`).join("") || `<div class="empty">Пока никто ничего не написал</div>`) + `</div>`;
+  },
+  async ai() {
+    const o = await loadOverview(), s = o.series;
+    const prov = Object.entries(o.tokens_by_provider).map(([k, v]) => ({ k, v }));
+    return `<div class="grid g22"><div class="card"><h3>Платный OpenAI</h3>${paidBlock(o)}</div>
+      <div class="card"><h3>Токены по провайдерам · 14 дней</h3>${donut(prov, "токенов")}</div></div>
+      <div class="grid g22" style="margin-top:14px"><div class="card"><h3>Платные токены по дням</h3>${barChart(s.labels, s.paid_tokens, "#f472b6", "платных токенов")}</div>
+      <div class="card"><h3>Все токены по дням</h3>${lineChart(s.labels, [{ name: "Все токены", data: s.tokens, color: "#3de0ff", id: "t" }, { name: "Платные", data: s.paid_tokens, color: "#f472b6", id: "p" }])}</div></div>
+      <div class="card" style="margin-top:14px"><h3>Подключённые провайдеры</h3><div class="scroll"><table><thead><tr><th>Имя</th><th>Задачи</th></tr></thead><tbody>${o.providers.map((p) => `<tr><td>${esc(p.name)}</td><td class="muted">${esc((p.tasks || []).join(", "))}</td></tr>`).join("")}</tbody></table></div></div>
+      <div class="card" style="margin-top:14px"><h3>Мозг Woody</h3><div class="row"><span class="tag">всего: ${fmt(o.brain.total)}</span><span class="tag on">самообучение: ${fmt(o.brain.self_taught)}</span><span class="tag pro">из ответов ИИ: ${fmt(o.brain.from_ai)}</span></div></div>`;
+  },
+  async bot() {
+    const o = await loadOverview(), t = o.telegram, s = o.series;
+    return `<div class="grid g22"><div class="card"><h3>Состояние бота</h3>
+      ${!t.configured ? `<div class="empty">Токен бота не задан (BOT_TOKEN / TELEGRAM_BOT_TOKEN).</div>` : `<table><tbody>
+      <tr><td class="muted">Статус</td><td><span class="tag ${t.ok ? "on" : "blocked"}">${t.ok ? "работает" : "ошибка " + esc(t.error || "")}</span></td></tr>
+      <tr><td class="muted">Имя</td><td>@${esc(t.username || "—")}</td></tr><tr><td class="muted">ID бота</td><td>${esc(t.id || "—")}</td></tr>
+      <tr><td class="muted">Webhook</td><td style="overflow-wrap:anywhere">${esc(t.webhook || "не установлен")}</td></tr>
+      <tr><td class="muted">В очереди</td><td>${fmt(t.pending)}</td></tr><tr><td class="muted">Последняя ошибка</td><td>${esc(t.last_error || "нет")}</td></tr></tbody></table>
+      <div class="row" style="margin-top:12px"><button class="btn sm" id="setwh">Установить webhook</button></div>`}</div>
+      <div class="card"><h3>Привязки Telegram</h3>${donut([{ k: "С Telegram", v: o.cards.telegram_users, color: "#229ed9" }, { k: "Без Telegram", v: Math.max(0, o.cards.users - o.cards.telegram_users), color: "#334155" }], "польз.")}</div></div>
+      <div class="card" style="margin-top:14px"><h3>Новые привязки / входы через Telegram · 14 дней</h3>${barChart(s.labels, s.telegram, "#229ed9", "привязок")}</div>
+      <div class="card" style="margin-top:14px"><h3>Если вход через Telegram пишет «Bot domain invalid»</h3><p class="muted">В @BotFather: <b>/setdomain</b> → выбери бота @${esc(t.username || "…")} → отправь <b>woodyai.up.railway.app</b> (без https://). Токен в Railway должен принадлежать именно этому боту.</p></div>`;
+  },
+  async settings() {
+    const s = await api("/panel/settings");
+    return `<div class="card" style="max-width:640px"><h3>Платёжные данные и модераторы</h3>
+      <label>Реквизиты для оплаты</label><textarea id="s1" rows="3">${esc(s.payment_requisites)}</textarea>
+      <label>Получатель</label><input id="s2" value="${esc(s.payment_holder)}"/>
+      <label>Модераторы Telegram (chat_id через запятую)</label><input id="s3" value="${esc((s.moderators || []).join(", "))}"/>
+      <div class="row" style="margin-top:14px"><button class="btn" id="ssave">Сохранить</button></div></div>`;
+  },
+};
+function paidBlock(o) {
+  const p = o.paid;
+  if (!p.has_paid) return `<div class="empty">Платный ключ OpenAI не подключён</div>`;
+  const pct = p.budget ? Math.min(100, Math.round((p.used_total / p.budget) * 100)) : 0;
+  return `<div class="row" style="gap:20px"><div><small class="muted">Потрачено всего</small><div style="font-size:24px;font-weight:700">${fmt(p.used_total)}</div></div>
+    <div><small class="muted">За этот месяц</small><div style="font-size:24px;font-weight:700">${fmt(p.used_month)}</div></div>
+    <div><small class="muted">Осталось</small><div style="font-size:24px;font-weight:700;color:${p.remaining != null && p.remaining < (p.budget || 0) * 0.15 ? "var(--bad)" : "var(--ok)"}">${p.remaining == null ? "—" : fmt(p.remaining)}</div></div></div>
+    ${p.budget ? `<div class="bar"><i style="width:${pct}%"></i></div><small class="muted">Бюджет ${fmt(p.budget)} токенов · использовано ${pct}%</small>` :
+      `<p class="muted" style="margin:10px 0 0">OpenAI не отдаёт остаток баланса по ключу. Чтобы видеть «осталось», добавь в Railway переменную <b>PAID_TOKEN_BUDGET</b> (сколько токенов ты купил). Бесплатных токенов израсходовано: ${fmt(p.free_total)}.</p>`}`;
+}
+
+/* ---------- действия ---------- */
+function renderUsers() {
+  const q = ($("usq").value || "").toLowerCase();
+  const rows = (window.__users || []).filter((u) => !q || (u.name || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q));
+  $("usn").textContent = rows.length;
+  $("ust").innerHTML = rows.map((u) => `<tr><td>${u.id}</td><td>${esc(u.name)} ${u.blocked ? '<span class="tag blocked">блок</span>' : ""}</td><td>${esc(u.email || "—")}${u.telegram_username ? ` <span class="muted">· @${esc(u.telegram_username)}</span>` : ""}</td><td><span class="tag ${esc(u.plan)}">${esc(u.plan)}</span></td><td>${fmt(u.request_count)}</td><td>${(u.created_at || "").slice(0, 10)}</td>
+    <td class="row">${u.blocked ? `<button class="btn ok sm" data-ua="unblock" data-id="${u.id}">Разблок</button>` : `<button class="btn bad sm" data-ua="block" data-id="${u.id}">Блок</button>`}
+    <button class="btn ghost sm" data-ua="grant_plan" data-p="pro" data-id="${u.id}">+Pro</button><button class="btn ghost sm" data-ua="grant_plan" data-p="ultra" data-id="${u.id}">+Ultra</button>
+    ${u.plan !== "free" ? `<button class="btn ghost sm" data-ua="revoke_plan" data-id="${u.id}">Снять</button>` : ""}${u.telegram_username || u.telegram_phone ? `<button class="btn ghost sm" data-ua="message" data-id="${u.id}">Написать</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Никого не найдено</td></tr>`;
+}
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  try {
+    if (t.dataset.ua) {
+      const body = { action: t.dataset.ua };
+      if (t.dataset.p) body.plan = t.dataset.p;
+      if (t.dataset.ua === "message") { const m = prompt("Текст сообщения пользователю в Telegram:"); if (!m) return; body.text = m; }
+      if (t.dataset.ua === "block" && !confirm("Заблокировать пользователя?")) return;
+      await api(`/panel/users/${t.dataset.id}/action`, { method: "POST", body: JSON.stringify(body) }); toast("Готово"); show(tab);
+    } else if (t.dataset.dec) {
+      const approve = t.dataset.a === "1"; const note = approve ? "" : (prompt("Причина отказа (необязательно):") || "");
+      const r = await api("/panel/decide", { method: "POST", body: JSON.stringify({ id: +t.dataset.dec, approve, note }) }); toast(r.message || "Готово"); show(tab);
+    } else if (t.dataset.rc) {
+      const r = await api(`/panel/payments/${t.dataset.rc}/receipt`);
+      const m = document.createElement("div"); m.className = "modal"; m.innerHTML = `<div class="box"><div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Чек оплаты</b><button class="btn ghost sm" id="mx">Закрыть</button></div>${r.receipt ? `<img src="${esc(r.receipt)}" alt="чек"/>` : "Нет изображения"}</div>`;
+      m.onclick = (ev) => { if (ev.target === m || ev.target.id === "mx") m.remove(); }; document.body.appendChild(m);
+    } else if (t.id === "ssave") {
+      await api("/panel/settings", { method: "POST", body: JSON.stringify({ payment_requisites: $("s1").value, payment_holder: $("s2").value, moderators: $("s3").value.split(",").map((x) => x.trim()).filter(Boolean) }) }); toast("Сохранено");
+    } else if (t.id === "setwh") {
+      const r = await api("/setup-webhook", { method: "POST" }); toast(typeof r.message === "string" ? r.message : "Webhook обновлён"); show(tab);
+    }
+  } catch (err) { if (err.message !== "auth") toast(err.message); }
+});
+document.addEventListener("input", (e) => { if (e.target.id === "usq") renderUsers(); });
+
+const TITLES = { overview: "Обзор", users: "Пользователи", payments: "Заявки на тарифы", feedback: "Отзывы и пожелания", ai: "ИИ и токены", bot: "Telegram-бот", settings: "Настройки" };
+async function show(t) {
+  tab = t; $("title").textContent = TITLES[t]; $("side").classList.remove("open");
+  document.querySelectorAll(".nav[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+  const v = $("view");
+  try { v.innerHTML = await views[t](); if (t === "users") renderUsers(); }
+  catch (err) { if (err.message !== "auth") v.innerHTML = `<div class="card empty">${esc(err.message)}</div>`; }
+}
+function start() {
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden"); show(tab);
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && (tab === "overview" || tab === "ai" || tab === "bot")) show(tab); }, 30000);
+}
+function logout() { TOKEN = ""; sessionStorage.removeItem("woody_admin"); clearInterval(timer); $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+document.querySelectorAll(".nav[data-t]").forEach((b) => (b.onclick = () => show(b.dataset.t)));
+$("logout").onclick = logout; $("refresh").onclick = () => show(tab); $("menu").onclick = () => $("side").classList.toggle("open");
+$("lform").onsubmit = async (e) => {
+  e.preventDefault(); $("lmsg").textContent = "";
+  try { const r = await api("/login", { method: "POST", body: JSON.stringify({ email: $("le").value, password: $("lp").value }) }); TOKEN = r.token; sessionStorage.setItem("woody_admin", TOKEN); $("lp").value = ""; start(); }
+  catch (err) { $("lmsg").textContent = err.message; }
+};
+if (TOKEN) api("/panel/stats").then(start).catch(() => logout());
 </script>
 </body>
 </html>

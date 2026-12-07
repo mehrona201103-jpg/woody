@@ -14,6 +14,9 @@ logger = logging.getLogger("woody.ai")
 TASKS = ("conversation", "vision", "coding", "translation")
 
 
+usage_sink = None  # callable(provider, paid, prompt_tokens, completion_tokens) — задаётся в main.py
+
+
 class ProviderError(Exception):
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
@@ -56,7 +59,15 @@ class OpenAICompatibleProvider(AIProvider):
                     json=payload,
                 )
             resp.raise_for_status()
-            return resp.json()
+            data = resp.json()
+            if usage_sink is not None:
+                try:
+                    u = data.get("usage") or {}
+                    usage_sink(self.name, bool(getattr(self, "is_openai", False)), int(u.get("prompt_tokens", u.get("input_tokens", 0)) or 0),
+                               int(u.get("completion_tokens", u.get("output_tokens", 0)) or 0))
+                except Exception:  # noqa: BLE001 — статистика не должна ломать ответ
+                    pass
+            return data
         except httpx.HTTPStatusError as exc:
             # Только код ответа и код ошибки провайдера (например invalid_api_key) — без заголовков и тела.
             code = ""
