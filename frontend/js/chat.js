@@ -62,16 +62,12 @@ const Chat = (() => {
       "Формулирую по-человечески…"
     ];
     row.innerHTML =
-      '<div class="think-stage">' +
-        '<div class="think-orbit"><i></i><i></i><i></i></div>' +
-        '<div class="mini-av think-face">' + Avatars.woody() + '</div>' +
-        '<div class="think-core"><span></span></div>' +
-      '</div>' +
-      '<div class="bub think-bub">' +
-        '<div class="think-head"><span class="th-dot"></span>Woody думает</div>' +
-        '<div class="think-current"></div>' +
-        '<div class="think-bar"><i></i></div>' +
-        '<div class="think-sparks"><i></i><i></i><i></i><i></i><i></i></div>' +
+      '<div class="think-stage"><div class="think-orbit"><i></i><i></i><i></i></div><div class="mini-av think-face">' + Avatars.woody() + '</div></div>' +
+      '<div class="bub tk"><div class="tk-glow"></div>' +
+        '<div class="tk-head"><span class="tk-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="tk-title">Woody думает</span><span class="tk-dots"><i></i><i></i><i></i></span></div>' +
+        '<div class="think-current tk-line"></div>' +
+        '<div class="tk-track"><i></i></div>' +
+        '<div class="tk-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
       '</div>';
     log.appendChild(row); toBottom();
     let i = 0;

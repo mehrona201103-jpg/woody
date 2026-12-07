@@ -359,7 +359,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.1", "build": "2026-12-07d"}
+    return {"version": "0.12.1", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка

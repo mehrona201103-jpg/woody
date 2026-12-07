@@ -15,30 +15,35 @@ const WoodyCode = (() => {
     line("«Создай …» → план, код, ZIP. Вопросы («как запустить?») → ответ без нового проекта.", "dim");
     line("Доработки текущего проекта — просто пиши. «/new» — с нуля.", "dim");
   }
+  const EMBERS = Array.from({ length: 9 }, (_, i) => `<i style="--x:${8 + i * 10}%;--d:${(i * 0.37).toFixed(2)}s;--s:${(1.8 + (i % 4) * 0.5).toFixed(1)}s"></i>`).join("");
+  const eye = (x) => `<g transform="translate(${x} 150)"><ellipse rx="21" ry="23" fill="#fff4ee"/><g class="dm-look"><circle r="14" fill="url(#dmI)"/><ellipse class="dm-slit" rx="3.2" ry="11" fill="#140000"/><circle cx="-4" cy="-6" r="3.4" fill="#fff"/></g><rect class="dm-lid" x="-23" y="-26" width="46" height="52" rx="14" fill="#2a0409"/></g>`;
+  const DEMON = `<div class="dm"><div class="dm-embers">${EMBERS}</div><svg viewBox="0 0 240 250" class="dm-svg" aria-label="Woody Code">
+    <defs>
+      <linearGradient id="dmF1" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#6d0612"/><stop offset=".6" stop-color="#e11d2e"/><stop offset="1" stop-color="#ff6a2a"/></linearGradient>
+      <linearGradient id="dmF2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#d9202e"/><stop offset="1" stop-color="#ffb23d"/></linearGradient>
+      <radialGradient id="dmI" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd27a"/><stop offset=".4" stop-color="#ff4a2c"/><stop offset=".85" stop-color="#a30c1c"/><stop offset="1" stop-color="#4a0510"/></radialGradient>
+      <clipPath id="dmMc"><path d="M82 206 Q120 236 158 206 Q120 218 82 206Z"/></clipPath>
+    </defs>
+    <path class="dm-fl a" fill="url(#dmF1)" d="M120 6C134 58 214 90 214 164 214 222 174 248 120 248 66 248 26 222 26 164 26 120 62 104 70 58 88 80 104 72 120 6Z"/>
+    <path class="dm-fl b" fill="url(#dmF2)" d="M120 44C130 82 186 106 186 170 186 216 158 238 120 238 82 238 54 216 54 170 54 138 80 122 86 90 100 104 112 98 120 44Z" opacity=".92"/>
+    <g class="dm-face">
+      ${eye(88)}${eye(152)}
+      <path class="dm-brow l" d="M56 118 L106 140"/><path class="dm-brow r" d="M184 118 L134 140"/>
+      <g class="dm-mouth"><path d="M82 206 Q120 236 158 206 Q120 218 82 206Z" fill="#1c0005"/><g clip-path="url(#dmMc)" fill="#fff"><path d="M88 208l6 11 6-10zM104 211l6 13 6-12zM122 212l6 13 6-12zM140 210l6 12 6-11z"/></g></g>
+    </g></svg></div>`;
   function open(exitCb) {
     onExit = exitCb; document.body.classList.add("woody-code");
     page.classList.add("on", "cp-enter", "cp-evil");
-    // огненный фон
-    if (!$("cp-fire")) {
-      const fire = document.createElement("div"); fire.id = "cp-fire"; fire.className = "cp-fire"; page.prepend(fire);
-    }
-    // Злой Woody: только SVG-аватар. НЕ вызываем Face.mount — он перезаписывает слот большим #face и ломает вид.
     const slot = $("cp-face");
-    if (slot && typeof Avatars !== "undefined") {
-      slot.innerHTML = '<div class="cp-evil-face">' + Avatars.woodyEvil("big") + '</div>';
-    }
+    if (slot) { slot.innerHTML = DEMON; slot.classList.remove("lg"); slot.classList.add("cp-demon-slot"); }
+    if (typeof Face !== "undefined") { try { Face.setEmotion("angry"); } catch (_) {} }
     if (!started) { started = true; welcome(); }
     setTimeout(() => { page.classList.remove("cp-enter"); ta.focus(); }, 700);
   }
   function close() {
     page.classList.remove("on", "cp-enter", "cp-evil", "cp-working");
     document.body.classList.remove("woody-code");
-    // вернуть слот в чистое состояние
-    const slot = $("cp-face");
-    if (slot) slot.innerHTML = "";
-    if (typeof Face !== "undefined") {
-      try { Face.setEmotion("neutral"); Face.setActivity("idle"); } catch (_) {}
-    }
+    if (typeof Face !== "undefined") { try { Face.setEmotion("neutral"); Face.setActivity("idle"); } catch (_) {} }
     if (onExit) onExit();
   }
   function reset() { term.innerHTML = ""; started = false; }
