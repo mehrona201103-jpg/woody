@@ -54,12 +54,42 @@ const Chat = (() => {
   function typing() {
     hideEmpty();
     const row = document.createElement("div"); row.className = "msg woody thinking-row";
-    const steps = ["Смотрю, что ты написал…", "Достаю нужные знания…", "Собираю ответ по-человечески…", "Проверяю ответ…"];
-    row.innerHTML = '<div class="mini-av">' + Avatars.woody() + '</div><div class="bub think-bub"><div class="think-head">Сводка</div><div class="think-current"></div><div class="typing"><i></i><i></i><i></i></div></div>';
+    const steps = [
+      "Считываю запрос…",
+      "Ищу точные знания…",
+      "Собираю ответ…",
+      "Проверяю факты…",
+      "Формулирую по-человечески…"
+    ];
+    row.innerHTML =
+      '<div class="think-stage">' +
+        '<div class="think-orbit"><i></i><i></i><i></i></div>' +
+        '<div class="mini-av think-face">' + Avatars.woody() + '</div>' +
+        '<div class="think-core"><span></span></div>' +
+      '</div>' +
+      '<div class="bub think-bub">' +
+        '<div class="think-head"><span class="th-dot"></span>Woody думает</div>' +
+        '<div class="think-current"></div>' +
+        '<div class="think-bar"><i></i></div>' +
+        '<div class="think-sparks"><i></i><i></i><i></i><i></i><i></i></div>' +
+      '</div>';
     log.appendChild(row); toBottom();
-    let i = 0; const line = row.querySelector(".think-current"); line.textContent = steps[0];
-    const tick = () => { if (!row.isConnected) return; i = (i + 1) % steps.length; line.textContent = steps[i]; row._thinkTimer = setTimeout(tick, 1150); };
-    row._thinkTimer = setTimeout(tick, 1150);
+    let i = 0;
+    const line = row.querySelector(".think-current");
+    line.textContent = steps[0];
+    line.classList.add("in");
+    const tick = () => {
+      if (!row.isConnected) return;
+      line.classList.remove("in"); line.classList.add("out");
+      setTimeout(() => {
+        if (!row.isConnected) return;
+        i = (i + 1) % steps.length;
+        line.textContent = steps[i];
+        line.classList.remove("out"); line.classList.add("in");
+        row._thinkTimer = setTimeout(tick, 1400);
+      }, 280);
+    };
+    row._thinkTimer = setTimeout(tick, 1400);
     return row;
   }
 

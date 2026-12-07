@@ -10,43 +10,51 @@ const Avatars = (() => {
     const id = "wg" + gid;
     return `<svg class="wface ${cls}" viewBox="0 0 100 80" aria-label="Woody">
       <defs>
-        <radialGradient id="${id}-iris" cx="40%" cy="35%" r="60%">
-          <stop offset="0%" stop-color="#3d8bfd"/>
-          <stop offset="55%" stop-color="#1a4a8a"/>
-          <stop offset="100%" stop-color="#0a1a2e"/>
+        <radialGradient id="${id}-iris" cx="38%" cy="32%" r="62%">
+          <stop offset="0%" stop-color="#6eb6ff"/>
+          <stop offset="35%" stop-color="#2f7de0"/>
+          <stop offset="70%" stop-color="#123a6e"/>
+          <stop offset="100%" stop-color="#050d1c"/>
         </radialGradient>
-        <filter id="${id}-glow" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur stdDeviation="1.2" result="b"/>
-          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        <radialGradient id="${id}-sclera" cx="50%" cy="40%" r="55%">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="100%" stop-color="#d6e8f8"/>
+        </radialGradient>
+        <filter id="${id}-soft" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="0.6" result="b"/>
+          <feOffset dy="0.5" result="o"/>
+          <feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>
         </filter>
       </defs>
-      <!-- брови -->
-      <path class="wbrow bl" d="M16 20 Q31 9 45 19" stroke-linecap="round"/>
-      <path class="wbrow br" d="M55 19 Q69 9 84 20" stroke-linecap="round"/>
+      <!-- брови — чуть мягче и живее -->
+      <path class="wbrow bl" d="M15 19.5 Q30.5 8.5 45.5 18.5" stroke-linecap="round"/>
+      <path class="wbrow br" d="M54.5 18.5 Q69.5 8.5 85 19.5" stroke-linecap="round"/>
       <!-- левый глаз -->
-      <g class="weye el">
-        <ellipse cx="30.5" cy="38" rx="13" ry="15" fill="#f8fbff" stroke="none"/>
-        <ellipse cx="30.5" cy="38" rx="13" ry="15" fill="none" stroke="rgba(94,231,255,.25)" stroke-width="1.2"/>
-        <circle class="wp" cx="32" cy="39.5" r="6.2" fill="url(#${id}-iris)" stroke="none"/>
-        <circle cx="32" cy="39.5" r="2.6" fill="#050d18"/>
-        <circle cx="34.2" cy="36.8" r="2.1" fill="#fff" opacity=".95"/>
-        <circle cx="29.8" cy="41.5" r="0.9" fill="#fff" opacity=".45"/>
+      <g class="weye el" filter="url(#${id}-soft)">
+        <ellipse cx="30.5" cy="38.5" rx="13.5" ry="15.5" fill="url(#${id}-sclera)"/>
+        <ellipse cx="30.5" cy="38.5" rx="13.5" ry="15.5" fill="none" stroke="rgba(94,231,255,.28)" stroke-width="1.1"/>
+        <circle class="wp" cx="32.2" cy="39.8" r="6.6" fill="url(#${id}-iris)"/>
+        <circle cx="32.2" cy="39.8" r="2.85" fill="#020810"/>
+        <!-- блики -->
+        <circle cx="34.6" cy="36.6" r="2.35" fill="#fff" opacity=".97"/>
+        <circle cx="29.6" cy="42.2" r="1.05" fill="#fff" opacity=".5"/>
+        <circle cx="34.0" cy="38.4" r="0.7" fill="#cfe9ff" opacity=".7"/>
       </g>
       <!-- правый глаз -->
-      <g class="weye er">
-        <ellipse cx="69.5" cy="38" rx="13" ry="15" fill="#f8fbff" stroke="none"/>
-        <ellipse cx="69.5" cy="38" rx="13" ry="15" fill="none" stroke="rgba(94,231,255,.25)" stroke-width="1.2"/>
-        <circle class="wp" cx="68" cy="39.5" r="6.2" fill="url(#${id}-iris)" stroke="none"/>
-        <circle cx="68" cy="39.5" r="2.6" fill="#050d18"/>
-        <circle cx="70.2" cy="36.8" r="2.1" fill="#fff" opacity=".95"/>
-        <circle cx="65.8" cy="41.5" r="0.9" fill="#fff" opacity=".45"/>
+      <g class="weye er" filter="url(#${id}-soft)">
+        <ellipse cx="69.5" cy="38.5" rx="13.5" ry="15.5" fill="url(#${id}-sclera)"/>
+        <ellipse cx="69.5" cy="38.5" rx="13.5" ry="15.5" fill="none" stroke="rgba(94,231,255,.28)" stroke-width="1.1"/>
+        <circle class="wp" cx="67.8" cy="39.8" r="6.6" fill="url(#${id}-iris)"/>
+        <circle cx="67.8" cy="39.8" r="2.85" fill="#020810"/>
+        <circle cx="70.2" cy="36.6" r="2.35" fill="#fff" opacity=".97"/>
+        <circle cx="65.2" cy="42.2" r="1.05" fill="#fff" opacity=".5"/>
+        <circle cx="69.6" cy="38.4" r="0.7" fill="#cfe9ff" opacity=".7"/>
       </g>
-      <!-- рот -->
-      <path class="wmouth" d="M37 61 Q50 76 63 61" stroke-linecap="round"/>
+      <!-- рот — мягкая дуга -->
+      <path class="wmouth" d="M36.5 61.5 Q50 77 63.5 61.5" stroke-linecap="round"/>
     </svg>`;
   }
 
-  /** Злой / хакерский вариант лица (красные тона, хмурые брови). */
   function woodyEvil(cls = "") {
     gid++;
     const id = "we" + gid;

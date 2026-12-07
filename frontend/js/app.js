@@ -41,6 +41,25 @@
     Voice.unlock(); micMuted = false; voiceOn = true;
     $("v-mic").classList.add("on"); caption("");
     switchMode("voice");
+    // 3D Woody face (Three.js) — один раз инициализируем
+    try {
+      if (typeof Face3D !== "undefined") {
+        const slot = $("voice-face");
+        if (!Face3D.ready) {
+          const ok = await Face3D.init(slot);
+          if (ok) {
+            Face3D.bridge();
+            slot.classList.add("has-3d");
+          }
+        }
+        if (Face3D.ready) {
+          Face3D.show(true);
+          $("stage").classList.add("woody3d-on");
+          Face3D.setEmotion(Face.emotion || "neutral");
+          Face3D.setActivity("listening");
+        }
+      }
+    } catch (e) { console.warn("[Face3D]", e); }
     startCamera("auto");
     let liveOn = false;
     if (settings.live_voice && window.__liveOK) {   // OpenAI Live по WebRTC; не вышло — обычный голосовой режим
@@ -70,6 +89,12 @@
     if (!voiceOn && mode !== "voice") return;
     voiceOn = false; Live.stop(); clearTimeout(voiceFinalTimer); pendingVoiceText = ""; Voice.stopConversation(); Voice.stopSpeaking(); Chat.abort(); stopCamera();
     ui(false); Face.setActivity("idle"); Chat.setStatus(""); caption("");
+    try {
+      if (typeof Face3D !== "undefined" && Face3D.ready) {
+        Face3D.show(false);
+        $("stage").classList.remove("woody3d-on");
+      }
+    } catch (_) {}
     switchMode("chat");
   }
 

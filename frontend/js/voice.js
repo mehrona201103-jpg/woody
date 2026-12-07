@@ -155,31 +155,75 @@ const Voice = (() => {
   function setMic(on) { micBadge.classList.toggle("hidden", !on); }
 
   function build() {
-    rec = new SR(); rec.lang = "ru-RU"; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec = new SR();
+    rec.lang = "ru-RU";
+    // continuous true лучше держит сессию на desktop Chrome; на части мобильных может глючить — пробуем true, при сбое откат
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
     rec.onresult = (e) => {
       let interim = "", fin = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; (r.isFinal ? (fin += r[0].transcript) : (interim += r[0].transcript)); }
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) fin += r[0].transcript;
+        else interim += r[0].transcript;
+      }
       if (interim && h.onInterim) h.onInterim(interim);
       if (fin.trim() && h.onFinal) h.onFinal(fin.trim());
     };
     rec.onerror = (e) => {
-      console.warn("[Woody STT]", e.error);
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") { want = false; setMic(false); if (h.onError) h.onError("denied"); }
-      else if (e.error === "audio-capture") { want = false; setMic(false); if (h.onError) h.onError("nomic"); }
-      else if (e.error === "network") { want = false; setMic(false); if (h.onError) h.onError("network"); }
+      const err = e && e.error ? e.error : "";
+      console.warn("[Woody STT]", err);
+      // no-speech / aborted — нормально, не глушим режим
+      if (err === "no-speech" || err === "aborted") return;
+      if (err === "not-allowed" || err === "service-not-allowed") {
+        want = false; setMic(false); if (h.onError) h.onError("denied"); return;
+      }
+      if (err === "audio-capture") {
+        want = false; setMic(false); if (h.onError) h.onError("nomic"); return;
+      }
+      if (err === "network") {
+        // сеть Speech API — перезапуск через секунду, не убиваем want
+        listening = false;
+        if (want && !paused) setTimeout(begin, 900);
+        return;
+      }
     };
-    rec.onend = () => { listening = false; if (want && !paused) setTimeout(begin, 120); else setMic(false); };
+    rec.onstart = () => { listening = true; setMic(true); if (h.onListening) h.onListening(true); };
+    rec.onend = () => {
+      listening = false;
+      if (want && !paused) setTimeout(begin, 160);
+      else setMic(false);
+    };
   }
   let tries = 0;
   function begin() {
     if (!want || paused || listening) return;
     if (!rec) build();
-    try { rec.start(); listening = true; tries = 0; setMic(true); if (h.onListening) h.onListening(true); }
-    catch (_) {   // «уже запущено» или сбой движка: пересоздаём распознавание, но не бесконечно
-      try { rec.abort(); } catch (__) { /* — */ }
+    try {
+      rec.start();
+      // listening/setMic выставляются в onstart; запасной флаг на случай без onstart
+      listening = true; tries = 0; setMic(true);
+      if (h.onListening) h.onListening(true);
+    } catch (e) {
+      // «already started» или сбой движка — пересоздаём
+      try { rec.abort(); } catch (__) {}
       rec = null;
-      if (++tries <= 6) setTimeout(begin, 350 * tries);
-      else { want = false; tries = 0; setMic(false); if (h.onError) h.onError("nomic"); }
+      if (++tries <= 8) setTimeout(begin, Math.min(1200, 200 * tries));
+      else {
+        // fallback: continuous=false
+        tries = 0;
+        try {
+          build();
+          rec.continuous = false;
+          rec.start();
+          listening = true; setMic(true);
+          if (h.onListening) h.onListening(true);
+        } catch (e2) {
+          want = false; setMic(false);
+          if (h.onError) h.onError("nomic");
+        }
+      }
     }
   }
 

@@ -22,13 +22,10 @@ const WoodyCode = (() => {
     if (!$("cp-fire")) {
       const fire = document.createElement("div"); fire.id = "cp-fire"; fire.className = "cp-fire"; page.prepend(fire);
     }
-    // злой Woody
+    // Злой Woody: только SVG-аватар. НЕ вызываем Face.mount — он перезаписывает слот большим #face и ломает вид.
     const slot = $("cp-face");
     if (slot && typeof Avatars !== "undefined") {
-      slot.innerHTML = Avatars.woodyEvil("big");
-    }
-    if (typeof Face !== "undefined") {
-      try { Face.mount(slot); Face.setEmotion("angry"); } catch (_) {}
+      slot.innerHTML = '<div class="cp-evil-face">' + Avatars.woodyEvil("big") + '</div>';
     }
     if (!started) { started = true; welcome(); }
     setTimeout(() => { page.classList.remove("cp-enter"); ta.focus(); }, 700);
@@ -36,7 +33,12 @@ const WoodyCode = (() => {
   function close() {
     page.classList.remove("on", "cp-enter", "cp-evil", "cp-working");
     document.body.classList.remove("woody-code");
-    if (typeof Face !== "undefined") { try { Face.setEmotion("neutral"); Face.setActivity("idle"); } catch (_) {} }
+    // вернуть слот в чистое состояние
+    const slot = $("cp-face");
+    if (slot) slot.innerHTML = "";
+    if (typeof Face !== "undefined") {
+      try { Face.setEmotion("neutral"); Face.setActivity("idle"); } catch (_) {}
+    }
     if (onExit) onExit();
   }
   function reset() { term.innerHTML = ""; started = false; }
