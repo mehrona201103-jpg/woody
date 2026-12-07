@@ -43,7 +43,7 @@
     switchMode("voice");
     // 3D Woody face (Three.js) — один раз инициализируем
     try {
-      if (typeof Face3D !== "undefined") {
+      if (typeof Face3D !== "undefined" && localStorage.getItem("woody_3d") === "1") {
         const slot = $("voice-face");
         if (!Face3D.ready) {
           const ok = await Face3D.init(slot);
@@ -419,7 +419,9 @@
       body.append(section("Память"));
       body.append(toggleRow("Запоминать разговоры", "memory_enabled"));
       body.append(toggleRow("Учиться на вопросах", "learn_from_chats"));
-      body.append(note(`Фактов в памяти: ${mem.length}`));
+      const br = status.brain || {};
+      body.append(note(`Фактов о тебе: ${mem.length}`));
+      body.append(note(`Знаний в мозге Woody: ${br.total || 0} · выучено самообучением: ${br.self_taught || 0} · из ответов ИИ: ${br.from_ai || 0}`));
       const learnBtn = h("button", { textContent: Learn.active ? "Остановить самообучение" : "Начать самообучение", className: "btn3d wide" });
       learnBtn.onclick = async () => { if (Learn.active) await Learn.stop(); else { try { const st = await Api.request("/learn/start", { method: "POST" }); if (st.active) { Learn.begin(); Chat.add("woody", "Начинаю самообучение. Скажи «хватит обучения», когда захочешь остановить."); } else Chat.add("woody", st.reason === "no_key" ? "Самообучение пока недоступно: на сервере не подключён AI-ключ." : "Не удалось запустить самообучение.", true); } catch (e) { Chat.add("woody", e.userMessage || "Не удалось начать обучение.", true); } } renderSettings(); };
       body.append(learnBtn, note("Можно также написать в чате: «начинай само обучение» или «хватит обучения»."));

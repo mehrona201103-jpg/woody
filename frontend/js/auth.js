@@ -125,18 +125,35 @@ const Auth = (() => {
     $("auth-form").onsubmit = submit;
     const ref = new URLSearchParams(location.search).get("ref"); if (ref && $("auth-referral")) $("auth-referral").value = ref;
     $("google-btn").onclick = google_;
-    const tgBtn = $("telegram-btn");
-    if (tgBtn) tgBtn.onclick = () => {
-      setError("");
-      // Telegram Login. Для продакшена: TELEGRAM_BOT_USERNAME + BOT_TOKEN в Variables
-      if (cfg && cfg.telegram_bot) {
-        window.open("https://oauth.telegram.org/auth?bot_id=" + encodeURIComponent(cfg.telegram_bot) + "&origin=" + encodeURIComponent(location.origin) + "&request_access=write", "tg_auth", "width=550,height=470");
-      } else {
-        setError("Вход через Telegram почти готов. Владельцу нужно добавить TELEGRAM_BOT_USERNAME и BOT_TOKEN в Variables (как Google). Кнопка уже в стиле Telegram.");
-      }
-    };
+    $("telegram-btn").onclick = telegram_;
     $("pw-eye").onclick = () => { const p = $("auth-pass"); p.type = p.type === "password" ? "text" : "password"; };
-    Api.request("/auth/config").then((c) => { cfg = c; if (c.google_client_id) loadGsi().catch(() => {}); }).catch(() => {});
+    Api.request("/auth/config").then((c) => { cfg = c; if (c.google_client_id) loadGsi().catch(() => {}); if (c.telegram_bot_id) loadTg().catch(() => {}); }).catch(() => {});
+  }
+
+  let tgReady = null;
+  function loadTg() {
+    if (window.Telegram && window.Telegram.Login) return Promise.resolve();
+    return tgReady || (tgReady = new Promise((resolve, reject) => {
+      const el = document.createElement("script"); el.src = "https://telegram.org/js/telegram-widget.js?22"; el.async = true;
+      el.onload = () => resolve(); el.onerror = () => { tgReady = null; reject(new Error("tg_load")); };
+      document.head.appendChild(el);
+    }));
+  }
+  async function telegram_() {
+    if (busy) return;
+    setError("");
+    if (!cfg || !cfg.telegram_bot_id) return setError("Вход через Telegram не настроен: на сервере нет токена бота (BOT_TOKEN или TELEGRAM_BOT_TOKEN в Variables).");
+    const btn = $("telegram-btn"); setBusy(btn, true);
+    try {
+      await loadTg();
+      const data = await new Promise((resolve, reject) => {
+        Telegram.Login.auth({ bot_id: cfg.telegram_bot_id, request_access: "write" }, (u) => (u ? resolve(u) : reject(new Error("popup_closed"))));
+      });
+      const ref = (new URLSearchParams(location.search).get("ref") || ($("auth-referral") ? $("auth-referral").value : "") || "").trim();
+      finish(await Api.request("/auth/telegram", { method: "POST", body: JSON.stringify({ ...data, referral_code: ref || null }) }));
+    } catch (err) {
+      if (!/popup_closed/.test(err.message || "")) setError(err.userMessage || "Не удалось войти через Telegram. Проверь, что в BotFather выполнен /setdomain для этого сайта.");
+    } finally { setBusy(btn, false); }
   }
 
   function show() {

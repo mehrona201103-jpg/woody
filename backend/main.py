@@ -37,7 +37,7 @@ from backend.core.memory import MemoryService
 from backend.core.user_settings import CHOICES as SETTING_CHOICES
 from backend.core.user_settings import DEFAULTS as SETTING_DEFAULTS
 from backend.core.user_settings import UserSettings
-from backend.core.users import (AuthError, create_user, find_user_by_secret, login_email, login_google, logout as logout_session,
+from backend.core.users import (AuthError, create_user, new_session, find_user_by_secret, login_email, login_google, logout as logout_session,
                                 register_email)
 from backend.database.database import SessionLocal, get_db, init_db
 from backend.database.models import ChatSession, Conversation, Group, GroupMember, GroupMessage, Task, User
@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.12.1", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.12.2", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -267,9 +267,67 @@ def _auth_http(exc: AuthError) -> HTTPException:
     return HTTPException(exc.status, {"code": exc.code, "message": exc.message})
 
 
+def _tg_login_token() -> str:
+    return (os.getenv("TELEGRAM_LOGIN_BOT_TOKEN") or os.getenv("TELEGRAM_ADMIN_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("BOT_TOKEN") or "").strip()
+
+
+class TelegramBody(BaseModel):
+    id: int
+    auth_date: int
+    hash: str = Field(min_length=64, max_length=64)
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    username: str | None = Field(default=None, max_length=100)
+    photo_url: str | None = Field(default=None, max_length=500)
+    referral_code: str | None = Field(default=None, max_length=24)
+
+
+def _telegram_valid(data: dict, token: str) -> bool:
+    """Подпись Telegram Login: HMAC-SHA256, ключ = SHA256(токен бота); данные не старше суток."""
+    import hashlib
+    import hmac
+    import time
+
+    got = str(data.get("hash") or "")
+    check = "\n".join(f"{k}={data[k]}" for k in sorted(data) if k not in ("hash", "referral_code") and data[k] is not None)
+    calc = hmac.new(hashlib.sha256(token.encode()).digest(), check.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(calc, got) and abs(time.time() - int(data.get("auth_date") or 0)) < 86400
+
+
+@app.post("/api/auth/telegram")
+def auth_telegram(body: TelegramBody, db: Session = Depends(get_db)) -> dict:
+    token = _tg_login_token()
+    if not token:
+        raise HTTPException(503, {"code": "telegram_off", "message": "Вход через Telegram не настроен: нет токена бота в Variables."})
+    data = body.model_dump(exclude_none=True)
+    if not _telegram_valid(data, token):
+        raise HTTPException(401, {"code": "telegram_failed", "message": "Не удалось подтвердить вход через Telegram. Попробуй ещё раз."})
+    tg_id = str(body.id)
+    bind = db.scalar(select(TelegramBinding).where(TelegramBinding.telegram_id == tg_id))
+    created = False
+    if bind is not None and (user := db.get(User, bind.user_id)) is not None:
+        secret = new_session(db, user)
+    else:
+        name = " ".join(x for x in (body.first_name, body.last_name) if x) or body.username or "Друг"
+        owner = None
+        if body.referral_code:
+            owner = db.scalar(select(User).where(func.lower(User.referral_code) == body.referral_code.strip().lower()))
+        user, secret = create_user(db, name[:50], picture=(body.photo_url or None))
+        old = db.scalar(select(TelegramBinding).where(TelegramBinding.user_id == user.id))
+        if old is None:
+            db.add(TelegramBinding(user_id=user.id, telegram_id=tg_id, username=body.username, first_name=body.first_name)); db.commit()
+        created = True
+        if owner and owner.id != user.id:
+            user.referred_by = owner.id; db.add(Referral(owner_id=owner.id, invitee_id=user.id)); db.commit(); _apply_referral_reward(db, owner.id)
+    return {"session": secret, "name": user.name, "new": created}
+
+
 @app.get("/api/auth/config")
 def auth_config() -> dict:
-    return {"google_client_id": settings.google_client_id or None}
+    tok = _tg_login_token()
+    bot_id = tok.split(":", 1)[0] if ":" in tok and tok.split(":", 1)[0].isdigit() else None
+    return {"google_client_id": settings.google_client_id or None, "telegram_bot_id": bot_id,
+            "telegram_bot": (os.getenv("TELEGRAM_BOT_USERNAME") or "").strip().lstrip("@") or None}
 
 
 @app.post("/api/auth/register")
@@ -359,7 +417,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.1", "build": "2026-12-07-3d"}
+    return {"version": "0.12.2", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка

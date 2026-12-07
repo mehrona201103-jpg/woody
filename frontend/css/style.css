@@ -1074,3 +1074,16 @@ body.float-mode #float-eyes{opacity:1;visibility:visible}
 @keyframes flick{0%{transform:scale(1,1) skewX(0)}50%{transform:scale(.96,1.07) skewX(2.5deg)}100%{transform:scale(1.04,.96) skewX(-2.5deg)}}
 @keyframes fiOpen{to{transform:scaleY(.04)}}
 .dm-svg path{stroke:none}.dm-svg .dm-brow{stroke:#1a0000}
+
+/* ===== v0.12.2: «Woody думает» — простой текст, как у Claude, без рамки ===== */
+.msg.woody.thinking-row.plain{background:none!important;border:0!important;box-shadow:none!important;padding:2px 4px!important;margin:6px 0 10px}
+.tx-think{display:inline-flex;align-items:center;gap:9px;font-size:15px;color:#aab6cc}
+.tx-star{position:relative;width:16px;height:16px;display:inline-block;animation:txSpin 2.4s linear infinite;will-change:transform}
+.tx-star:before,.tx-star:after,.tx-star i{content:"";position:absolute;left:50%;top:50%;width:2.5px;height:16px;margin:-8px 0 0 -1.25px;border-radius:2px;background:linear-gradient(#7df0ff,#f472b6)}
+.tx-star:after{transform:rotate(60deg)}.tx-star i{transform:rotate(120deg)}
+.tx-text{background:linear-gradient(90deg,#7e8aa3 20%,#fff 50%,#7e8aa3 80%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:txShine 1.8s linear infinite}
+.tx-text:after{content:"…"}
+.tx-sec{font-size:12.5px;color:#6f7f99;font-variant-numeric:tabular-nums}
+@keyframes txSpin{to{transform:rotate(360deg)}}
+@keyframes txShine{to{background-position:-250% 0}}
+@media (prefers-reduced-motion:reduce){.tx-star,.tx-text{animation:none!important}.tx-text{color:#aab6cc;background:none}}

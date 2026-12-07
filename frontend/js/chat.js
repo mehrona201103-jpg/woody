@@ -53,39 +53,19 @@ const Chat = (() => {
 
   function typing() {
     hideEmpty();
-    const row = document.createElement("div"); row.className = "msg woody thinking-row";
-    const steps = [
-      "Считываю запрос…",
-      "Ищу точные знания…",
-      "Собираю ответ…",
-      "Проверяю факты…",
-      "Формулирую по-человечески…"
-    ];
-    row.innerHTML =
-      '<div class="think-stage"><div class="think-orbit"><i></i><i></i><i></i></div><div class="mini-av think-face">' + Avatars.woody() + '</div></div>' +
-      '<div class="bub tk"><div class="tk-glow"></div>' +
-        '<div class="tk-head"><span class="tk-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="tk-title">Woody думает</span><span class="tk-dots"><i></i><i></i><i></i></span></div>' +
-        '<div class="think-current tk-line"></div>' +
-        '<div class="tk-track"><i></i></div>' +
-        '<div class="tk-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
-      '</div>';
+    const row = document.createElement("div"); row.className = "msg woody thinking-row plain";
+    const verbs = ["Думаю", "Ищу ответ", "Проверяю", "Формулирую"];
+    row.innerHTML = '<div class="tx-think"><span class="tx-star"><i></i></span><span class="tx-text">Думаю</span><span class="tx-sec"></span></div>';
     log.appendChild(row); toBottom();
+    const t0 = performance.now(), txt = row.querySelector(".tx-text"), sec = row.querySelector(".tx-sec");
     let i = 0;
-    const line = row.querySelector(".think-current");
-    line.textContent = steps[0];
-    line.classList.add("in");
-    const tick = () => {
-      if (!row.isConnected) return;
-      line.classList.remove("in"); line.classList.add("out");
-      setTimeout(() => {
-        if (!row.isConnected) return;
-        i = (i + 1) % steps.length;
-        line.textContent = steps[i];
-        line.classList.remove("out"); line.classList.add("in");
-        row._thinkTimer = setTimeout(tick, 1400);
-      }, 280);
-    };
-    row._thinkTimer = setTimeout(tick, 1400);
+    row._thinkTimer = setInterval(() => {
+      if (!row.isConnected) return clearInterval(row._thinkTimer);
+      const s = Math.floor((performance.now() - t0) / 1000);
+      sec.textContent = s >= 3 ? "· " + s + " с" : "";
+      const n = Math.min(verbs.length - 1, Math.floor(s / 3));
+      if (n !== i) { i = n; txt.textContent = verbs[n]; }
+    }, 500);
     return row;
   }
 
