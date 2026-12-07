@@ -37,6 +37,7 @@ def _added_columns() -> list[tuple[str, str, str]]:
         ("users", "password_hash", "VARCHAR(300)"),
         ("users", "google_sub", "VARCHAR(64)"),
         ("users", "last_seen", ts),
+        ("users", "apple_sub", "VARCHAR(64)"),
         ("emotions", "user_id", "INTEGER"),
         ("knowledge", "user_id", "INTEGER"),
         ("conversations", "source", "VARCHAR(10)"),

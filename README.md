@@ -275,3 +275,6 @@ Webhook должен быть доступен снаружи по `PUBLIC_BASE_
 
 ## Вход через Telegram
 Переменные: `BOT_TOKEN` (или `TELEGRAM_BOT_TOKEN`), `TELEGRAM_BOT_USERNAME`. В @BotFather: `/setdomain` → бот → `woodyai.up.railway.app`.
+
+## Вход через Apple (v0.12.6)
+Нужен платный Apple Developer. В developer.apple.com → Identifiers создай **Services ID** (например `com.woody.web`), включи Sign in with Apple, в Configure добавь домен `woodyai.up.railway.app` и Return URL `https://woodyai.up.railway.app`. В Railway Variables: `APPLE_CLIENT_ID` = этот Services ID.

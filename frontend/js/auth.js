@@ -126,10 +126,36 @@ const Auth = (() => {
     const ref = new URLSearchParams(location.search).get("ref"); if (ref && $("auth-referral")) $("auth-referral").value = ref;
     $("google-btn").onclick = google_;
     $("telegram-btn").onclick = telegram_;
+    $("apple-btn").onclick = apple_;
     $("pw-eye").onclick = () => { const p = $("auth-pass"); p.type = p.type === "password" ? "text" : "password"; };
-    Api.request("/auth/config").then((c) => { cfg = c; if (c.google_client_id) loadGsi().catch(() => {}); if (c.telegram_bot_id) loadTg().catch(() => {}); }).catch(() => {});
+    Api.request("/auth/config").then((c) => { cfg = c; if (c.google_client_id) loadGsi().catch(() => {}); if (c.telegram_bot_id) loadTg().catch(() => {}); if (c.apple_client_id) loadApple().catch(() => {}); }).catch(() => {});
   }
 
+  let appleReady = null;
+  function loadApple() {
+    if (window.AppleID) return Promise.resolve();
+    return appleReady || (appleReady = new Promise((resolve, reject) => {
+      const el = document.createElement("script"); el.src = "https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/ru_RU/appleid.auth.js"; el.async = true;
+      el.onload = () => resolve(); el.onerror = () => { appleReady = null; reject(new Error("apple_load")); };
+      document.head.appendChild(el);
+    }));
+  }
+  async function apple_() {
+    if (busy) return;
+    setError("");
+    if (!cfg || !cfg.apple_client_id) return setError("Вход через Apple не настроен: владельцу нужно добавить APPLE_CLIENT_ID в Variables.");
+    const btn = $("apple-btn"); setBusy(btn, true);
+    try {
+      await loadApple();
+      AppleID.auth.init({ clientId: cfg.apple_client_id, scope: "name email", redirectURI: location.origin, usePopup: true });
+      const r = await AppleID.auth.signIn();
+      const nm = r.user && r.user.name ? [r.user.name.firstName, r.user.name.lastName].filter(Boolean).join(" ") : "";
+      const ref = (new URLSearchParams(location.search).get("ref") || ($("auth-referral") ? $("auth-referral").value : "") || "").trim();
+      finish(await Api.request("/auth/apple", { method: "POST", body: JSON.stringify({ id_token: r.authorization.id_token, name: nm || null, referral_code: ref || null }) }));
+    } catch (err) {
+      if (!/popup_closed|user_cancelled/i.test((err && (err.error || err.message)) || "")) setError((err && err.userMessage) || "Не удалось войти через Apple. Проверь настройки Services ID.");
+    } finally { setBusy(btn, false); }
+  }
   let tgReady = null;
   function loadTg() {
     if (window.Telegram && window.Telegram.Login) return Promise.resolve();

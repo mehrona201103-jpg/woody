@@ -44,6 +44,7 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(200), nullable=True, unique=True, index=True)
     password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    apple_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     picture: Mapped[str | None] = mapped_column(String(500), nullable=True)  # фото из Google-аккаунта
     plan: Mapped[str] = mapped_column(String(20), default="free")  # free | pro | ultra
     plan_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

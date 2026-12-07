@@ -37,7 +37,7 @@ from backend.core.memory import MemoryService
 from backend.core.user_settings import CHOICES as SETTING_CHOICES
 from backend.core.user_settings import DEFAULTS as SETTING_DEFAULTS
 from backend.core.user_settings import UserSettings
-from backend.core.users import (AuthError, create_user, new_session, find_user_by_secret, login_email, login_google, logout as logout_session,
+from backend.core.users import (AuthError, create_user, new_session, find_user_by_secret, login_email, login_google, login_apple, logout as logout_session,
                                 register_email)
 from backend.database.database import SessionLocal, get_db, init_db
 from backend.database.models import ChatSession, Conversation, Group, GroupMember, GroupMessage, Task, User
@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.12.5", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.12.6", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -335,7 +335,7 @@ def auth_telegram(body: TelegramBody, db: Session = Depends(get_db)) -> dict:
 def auth_config() -> dict:
     tok = _tg_login_token()
     bot_id = tok.split(":", 1)[0] if ":" in tok and tok.split(":", 1)[0].isdigit() else None
-    return {"google_client_id": settings.google_client_id or None, "telegram_bot_id": bot_id,
+    return {"google_client_id": settings.google_client_id or None, "telegram_bot_id": bot_id, "apple_client_id": (os.getenv("APPLE_CLIENT_ID") or "").strip() or None,
             "telegram_bot": (os.getenv("TELEGRAM_BOT_USERNAME") or "").strip().lstrip("@") or None}
 
 
@@ -366,6 +366,63 @@ def auth_login(body: LoginBody, request: Request, db: Session = Depends(get_db))
     except AuthError as exc:
         raise _auth_http(exc) from exc
     return {"session": secret, "name": user.name, "new": False}
+
+
+class AppleBody(BaseModel):
+    id_token: str = Field(min_length=20, max_length=4000)
+    name: str | None = Field(default=None, max_length=100)
+    referral_code: str | None = Field(default=None, max_length=24)
+
+
+_APPLE_KEYS: dict = {"t": 0.0, "keys": []}
+
+
+async def _apple_claims(token: str, client_id: str) -> dict:
+    """Проверка id_token Apple: подпись RS256 по ключам Apple, издатель, аудитория, срок."""
+    import base64, json as _json, time
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    def b64(x: str) -> bytes:
+        return base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+
+    head_b, body_b, sig_b = token.split(".")
+    head = _json.loads(b64(head_b))
+    if head.get("alg") != "RS256":
+        raise ValueError("alg")
+    if time.time() - _APPLE_KEYS["t"] > 3600 or not any(k.get("kid") == head.get("kid") for k in _APPLE_KEYS["keys"]):
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.get("https://appleid.apple.com/auth/keys")
+            r.raise_for_status()
+            _APPLE_KEYS.update(t=time.time(), keys=r.json().get("keys", []))
+    jwk = next((k for k in _APPLE_KEYS["keys"] if k.get("kid") == head.get("kid")), None)
+    if jwk is None:
+        raise ValueError("kid")
+    pub = rsa.RSAPublicNumbers(int.from_bytes(b64(jwk["e"]), "big"), int.from_bytes(b64(jwk["n"]), "big")).public_key()
+    pub.verify(b64(sig_b), f"{head_b}.{body_b}".encode(), padding.PKCS1v15(), hashes.SHA256())
+    claims = _json.loads(b64(body_b))
+    if claims.get("iss") != "https://appleid.apple.com" or claims.get("aud") != client_id or float(claims.get("exp", 0)) < time.time():
+        raise ValueError("claims")
+    return claims
+
+
+@app.post("/api/auth/apple")
+async def auth_apple(body: AppleBody, db: Session = Depends(get_db)) -> dict:
+    cid = (os.getenv("APPLE_CLIENT_ID") or "").strip()
+    if not cid:
+        raise HTTPException(503, {"code": "apple_off", "message": "Вход через Apple не настроен (APPLE_CLIENT_ID)."})
+    try:
+        claims = await _apple_claims(body.id_token, cid)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("apple login failed: %s", type(exc).__name__)
+        raise HTTPException(401, {"code": "apple_failed", "message": "Не удалось войти через Apple. Попробуй ещё раз."}) from None
+    owner = None
+    if body.referral_code:
+        owner = db.scalar(select(User).where(func.lower(User.referral_code) == body.referral_code.strip().lower()))
+    user, secret, created = login_apple(db, str(claims["sub"]), str(claims.get("email") or ""), (body.name or "").strip())
+    if created and owner and owner.id != user.id:
+        user.referred_by = owner.id; db.add(Referral(owner_id=owner.id, invitee_id=user.id)); db.commit(); _apply_referral_reward(db, owner.id)
+    return {"session": secret, "name": user.name, "new": created}
 
 
 @app.post("/api/auth/google")
@@ -426,7 +483,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.5", "build": "2026-12-07-3d"}
+    return {"version": "0.12.6", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -583,7 +640,7 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
     tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
     brain = Mind(db).stats()
     return {
-        "now": now.isoformat(), "version": "0.12.5",
+        "now": now.isoformat(), "version": "0.12.6",
         "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
                   "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
                   "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,

@@ -116,6 +116,22 @@ def login_google(session: Session, sub: str, email: str, name: str, picture: str
     return user, new_session(session, user), created
 
 
+def login_apple(session: Session, sub: str, email: str, name: str) -> tuple[User, str, bool]:
+    email = (email or "").strip().lower()
+    if email.endswith("privaterelay.appleid.com"):
+        email = ""  # скрытая почта Apple не годится для привязки к существующему аккаунту
+    user = session.scalars(select(User).where(User.apple_sub == sub)).first()
+    if user is None and email:
+        user = session.scalars(select(User).where(User.email == email)).first()
+        if user is not None:
+            user.apple_sub = sub
+            session.commit()
+    if user is None:
+        user, secret = create_user(session, (name or (email.split("@")[0] if email else "") or "Друг")[:50], email=email or None, apple_sub=sub)
+        return user, secret, True
+    return user, new_session(session, user), False
+
+
 def find_user_by_secret(session: Session, secret: str | None) -> User | None:
     if not secret:
         return None
