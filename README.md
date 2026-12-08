@@ -283,3 +283,7 @@ Webhook должен быть доступен снаружи по `PUBLIC_BASE_
 - Админка: исправлены 500 (каждая метрика обзора изолирована), кнопка «Удалить аккаунт» (с подтверждением), 3D-графики (кольцевая, столбчатая, линейная), анимации, счётчики, наклон карточек.
 - Кнопка Apple теперь третьим рядом под Telegram и Google.
 - Apple: `APPLE_CLIENT_ID` = Services ID из developer.apple.com (Identifiers → Services IDs), домен `woodyai.up.railway.app`, Return URL `https://woodyai.up.railway.app`.
+
+## v0.12.8
+- Новая иконка Woody AI везде (PWA, favicon, Apple touch, уведомления).
+- Отзывы: бот пробует все токены (`REVIEWS_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN` ...), причина сбоя видна в админке → «Telegram-бот». Бот должен быть админом канала @woodyotzivv с правом публикации.

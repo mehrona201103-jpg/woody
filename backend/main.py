@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.12.7", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.12.8", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -483,7 +483,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.7", "build": "2026-12-07-3d"}
+    return {"version": "0.12.8", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -653,7 +653,7 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
     tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
     brain = safe(lambda: Mind(db).stats(), {"total": 0, "from_ai": 0, "self_taught": 0})
     return {
-        "now": now.isoformat(), "version": "0.12.7",
+        "now": now.isoformat(), "version": "0.12.8",
         "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
                   "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
                   "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,
@@ -665,6 +665,7 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
         "paid": {"used_total": paid_total, "used_month": paid_month, "free_total": free_total, "budget": budget or None,
                  "remaining": (max(0, budget - paid_total) if budget else None), "has_paid": router.has_paid() if hasattr(router, "has_paid") else any(getattr(p, "is_openai", False) for p in router.providers)},
         "brain": brain, "providers": router.status(), "telegram": await _tg_bot_state(),
+        "reviews_status": safe(lambda: (db.get(__import__("backend.database.models", fromlist=["Setting"]).Setting, "sys:review_status").value), "ещё не было отзывов"),
     }
 
 
@@ -951,6 +952,53 @@ async def api_feedback(body: FeedbackBody, user: User = Depends(require_user), d
     return {"ok": True, "notified": notified, "message": "Спасибо! Пожелание сохранено."}
 
 
+def _reviews_chat() -> str:
+    raw = (os.getenv("REVIEWS_CHAT") or "@woodyotzivv").strip()
+    raw = raw.replace("https://t.me/", "").replace("http://t.me/", "").replace("t.me/", "").strip("/")
+    if raw and not raw.startswith("@") and not raw.lstrip("-").isdigit():
+        raw = "@" + raw
+    return raw
+
+
+async def _publish_review(db, msg: str) -> tuple[bool, str]:
+    """Публикует отзыв в канал. Пробует все известные токены ботов; причину сбоя сохраняет для админки."""
+    from backend.database.models import Setting
+    tokens: list[str] = []
+    for t in (os.getenv("REVIEWS_BOT_TOKEN"), os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_ADMIN_BOT_TOKEN"), os.getenv("BOT_TOKEN"),
+              os.getenv("TELEGRAM_LOGIN_BOT_TOKEN"), bot_token()):
+        t = (t or "").strip()
+        if t and t not in tokens:
+            tokens.append(t)
+    chat, reason, ok = _reviews_chat(), "Токен бота не задан", False
+    for token in tokens:
+        try:
+            async with httpx.AsyncClient(timeout=12) as c:
+                r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat, "text": msg[:4000], "disable_web_page_preview": True})
+            if r.status_code == 200:
+                ok, reason = True, ""
+                break
+            try: desc = r.json().get("description", "")
+            except Exception: desc = r.text[:120]
+            reason = f"{chat}: {desc}"
+            if "chat not found" in desc.lower():
+                reason += " — канал должен быть публичным (@woodyotzivv), а бот добавлен в него админом с правом публикации"
+            elif "not enough rights" in desc.lower() or "forbidden" in desc.lower():
+                reason += " — сделай бота администратором канала с правом «Публикация сообщений»"
+        except httpx.HTTPError as exc:
+            reason = f"сеть: {type(exc).__name__}"
+    if not ok:
+        logger.warning("review publish failed: %s", reason)
+    try:
+        val = ("ok " if ok else "fail ") + datetime.utcnow().strftime("%d.%m %H:%M") + " " + reason
+        row = db.get(Setting, "sys:review_status")
+        if row: row.value = val
+        else: db.add(Setting(key="sys:review_status", value=val))
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+    return ok, reason
+
+
 class ReviewBody(BaseModel):
     stars: int = Field(ge=1, le=5)
     text: str = Field(min_length=3, max_length=1000)
@@ -967,20 +1015,9 @@ async def api_review(body: ReviewBody, user: User = Depends(require_user), db: S
     text = body.text.strip()
     db.add(Feedback(user_id=user.id, text=f"{'★' * body.stars}{'☆' * (5 - body.stars)} {body.stars}/5 — {text}"))
     db.commit()
-    published = False
-    token = _tg_login_token() or bot_token()
-    chat = (os.getenv("REVIEWS_CHAT") or "@woodyotzivv").strip()
-    if token:
-        msg = f"{'⭐' * body.stars}{'▫️' * (5 - body.stars)}  {body.stars}/5\n\n{text}\n\n— {user.name}"
-        try:
-            async with httpx.AsyncClient(timeout=12) as c:
-                r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat, "text": msg[:4000], "disable_web_page_preview": True})
-            published = r.status_code == 200
-            if not published:
-                logger.warning("review publish failed: HTTP %s %s", r.status_code, r.text[:200])
-        except httpx.HTTPError as exc:
-            logger.warning("review publish failed: %s", type(exc).__name__)
-    return {"ok": True, "published": published}
+    msg = f"{'⭐' * body.stars}{'▫️' * (5 - body.stars)}  {body.stars}/5\n\n{text}\n\n— {user.name}"
+    published, reason = await _publish_review(db, msg)
+    return {"ok": True, "published": published, "reason": None if published else reason}
 
 
 @app.post("/api/donations")

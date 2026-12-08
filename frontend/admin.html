@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<link rel="icon" href="/assets/favicon-32.png" type="image/png"><link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <meta name="robots" content="noindex,nofollow"/>
@@ -290,6 +291,7 @@ const views = {
       <div class="row" style="margin-top:12px"><button class="btn sm" id="setwh">Установить webhook</button></div>`}</div>
       <div class="card tilt"><h3>Привязки Telegram</h3>${donut([{ k: "С Telegram", v: o.cards.telegram_users, color: "#229ed9" }, { k: "Без Telegram", v: Math.max(0, o.cards.users - o.cards.telegram_users), color: "#334155" }], "польз.")}</div></div>
       <div class="card" style="margin-top:14px"><h3>Новые привязки / входы через Telegram · 14 дней</h3>${barChart(s.labels, s.telegram, "#229ed9", "привязок")}</div>
+      <div class="card" style="margin-top:14px"><h3>Публикация отзывов в канал</h3><p class="muted" style="overflow-wrap:anywhere">${esc(o.reviews_status || "—")}</p></div>
       <div class="card" style="margin-top:14px"><h3>Если вход через Telegram пишет «Bot domain invalid»</h3><p class="muted">В @BotFather: <b>/setdomain</b> → выбери бота @${esc(t.username || "…")} → отправь <b>woodyai.up.railway.app</b> (без https://). Токен в Railway должен принадлежать именно этому боту.</p></div>`;
   },
   async settings() {
