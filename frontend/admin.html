@@ -83,6 +83,40 @@ tr:hover td{background:rgba(255,255,255,.02)}
   main{padding:14px 14px 40px}.menu-btn{display:inline-block}
   .kpi b{font-size:24px}
 }
+
+/* ===== 3D / стекло ===== */
+body{background:radial-gradient(900px 500px at 85% -10%,rgba(139,92,246,.16),transparent),radial-gradient(800px 500px at 0% 0%,rgba(61,224,255,.12),transparent),var(--bg);background-attachment:fixed}
+.grid{perspective:1400px}
+.card{background:linear-gradient(160deg,#192033,#111624);border-color:#2a3550;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),inset 0 -1px 0 rgba(0,0,0,.4),0 1px 2px rgba(0,0,0,.5),0 18px 36px -14px rgba(0,0,0,.7);transition:transform .25s ease-out,box-shadow .25s;position:relative;transform-style:preserve-3d}
+.card.tilt:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 2px 4px rgba(0,0,0,.5),0 30px 50px -16px rgba(0,0,0,.8)}
+.card.tilt:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .25s;background:radial-gradient(260px circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.1),transparent 60%)}
+.card.tilt:hover:before{opacity:1}
+.rise{animation:rise .6s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(22px) scale(.97)}}
+.kpi b{background:linear-gradient(180deg,#fff,#b8c4dc);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 6px 18px rgba(0,0,0,.4)}
+.kpi:after{box-shadow:0 0 40px var(--c)}
+.btn{box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 0 #0d6fa0,0 8px 14px rgba(18,164,238,.3);transition:transform .15s,box-shadow .15s}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #0d6fa0}
+.btn.ghost{box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 3px 0 #0a0d14}
+.btn.ok{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #15803d}.btn.bad{box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 3px 0 #991b1b}
+.nav{transition:transform .2s,background .2s,box-shadow .2s}
+.nav.on{box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 16px -4px rgba(61,224,255,.35);transform:translateX(3px)}
+.nav:hover{transform:translateX(3px)}
+.chart{overflow:visible}
+.l-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:ldraw 1.3s ease-out forwards}
+.l-area{opacity:0;animation:lfade .8s ease-out forwards}
+.l-dot{opacity:0;animation:lfade .4s ease-out 1.1s forwards}
+@keyframes ldraw{to{stroke-dashoffset:0}}@keyframes lfade{to{opacity:1}}
+.bar3{transform-box:fill-box;transform-origin:50% 100%;animation:grow .8s cubic-bezier(.2,1.2,.3,1) both;transition:filter .2s}
+.bar3:hover{filter:brightness(1.25)}
+@keyframes grow{from{transform:scaleY(0)}}
+.d3{filter:drop-shadow(0 12px 14px rgba(0,0,0,.45))}
+.seg3{animation:segIn .8s cubic-bezier(.2,1.3,.3,1) both;transition:transform .25s}
+.seg3:hover{transform:translateY(-7px)}
+@keyframes segIn{from{opacity:0;transform:translateY(-26px) scale(.9)}}
+.donutbox svg{width:210px;height:auto}
+.live i{box-shadow:0 0 10px var(--ok)}
+@media(prefers-reduced-motion:reduce){.rise,.l-draw,.l-area,.l-dot,.bar3,.seg3{animation:none!important;stroke-dashoffset:0;opacity:1}}
 </style>
 </head>
 <body>
@@ -134,45 +168,68 @@ async function api(path, opts = {}) {
 
 /* ---------- графики (чистый SVG) ---------- */
 const COLORS = ["#3de0ff", "#8b5cf6", "#f472b6", "#34d399", "#fbbf24", "#f87171", "#60a5fa"];
+let UID = 0;
+const mix = (hex, f) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return f < 0 ? `rgb(${Math.round(r * (1 + f))},${Math.round(g * (1 + f))},${Math.round(b * (1 + f))})` : `rgb(${Math.round(r + (255 - r) * f)},${Math.round(g + (255 - g) * f)},${Math.round(b + (255 - b) * f)})`; };
+function grid(W, H, pl, pr, pt, pb, nice) {
+  const y = (v) => pt + (H - pt - pb) * (1 - v / nice); let g = "";
+  for (let i = 0; i <= 4; i++) { const v = (nice / 4) * i; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#2a3348" stroke-dasharray="${i ? "3 5" : ""}"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" fill="#8b95ab" font-size="10">${short(Math.round(v))}</text>`; }
+  return { g, y };
+}
 function lineChart(labels, series) {
-  const W = 640, H = 190, pl = 34, pb = 22, pt = 10, pr = 8;
-  const max = Math.max(1, ...series.flatMap((s) => s.data));
-  const nice = Math.ceil(max / 4 * 1.0001) * 4 || 4;
-  const x = (i) => pl + (i * (W - pl - pr)) / Math.max(1, labels.length - 1), y = (v) => pt + (H - pt - pb) * (1 - v / nice);
-  let g = "";
-  for (let i = 0; i <= 4; i++) { const v = (nice / 4) * i; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#232b3b"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" fill="#8b95ab" font-size="10">${short(Math.round(v))}</text>`; }
-  labels.forEach((l, i) => { if (i % 2 === 0 || labels.length < 8) g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" fill="#8b95ab" font-size="10">${l}</text>`; });
+  const W = 640, H = 200, pl = 36, pb = 22, pt = 12, pr = 12, id = ++UID;
+  const max = Math.max(1, ...series.flatMap((s) => s.data)), nice = Math.ceil((max / 4) * 1.0001) * 4 || 4;
+  const { g, y } = grid(W, H, pl, pr, pt, pb, nice), x = (i) => pl + (i * (W - pl - pr)) / Math.max(1, labels.length - 1);
+  let xl = ""; labels.forEach((l, i) => { if (i % 2 === 0 || labels.length < 8) xl += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" fill="#8b95ab" font-size="10">${l}</text>`; });
   const paths = series.map((s, k) => {
-    const pts = s.data.map((v, i) => [x(i), y(v)]);
-    const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+    const pts = s.data.map((v, i) => [x(i), y(v)]), d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
     const area = d + ` L${x(pts.length - 1)} ${y(0)} L${x(0)} ${y(0)} Z`;
-    return `<defs><linearGradient id="ga${k}${s.id || ""}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".35"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
-      <path d="${area}" fill="url(#ga${k}${s.id || ""})"/><path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>` +
-      pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="${s.color}"><title>${labels[i]}: ${fmt(s.data[i])} — ${esc(s.name)}</title></circle>`).join("");
+    return `<defs><linearGradient id="la${id}${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".45"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${area}" fill="url(#la${id}${k})" class="l-area" style="animation-delay:${k * 0.15 + 0.4}s"/>
+      <path d="${d}" transform="translate(5 9)" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="l-draw"/>
+      <path d="${d}" fill="none" stroke="${mix(s.color, -0.35)}" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" transform="translate(0 2.5)" pathLength="1" class="l-draw"/>
+      <path d="${d}" fill="none" stroke="${s.color}" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="l-draw" style="animation-delay:${k * 0.15}s"/>` +
+      pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3.6" fill="${mix(s.color, .4)}" stroke="${s.color}" stroke-width="1.5" class="l-dot"><title>${labels[i]}: ${fmt(s.data[i])} — ${esc(s.name)}</title></circle>`).join("");
   }).join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}${paths}</svg>` +
-    `<div class="legend">${series.map((s) => `<span style="--c:${s.color}">${esc(s.name)}</span>`).join("")}</div>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}${xl}${paths}</svg><div class="legend">${series.map((s) => `<span style="--c:${s.color}">${esc(s.name)}</span>`).join("")}</div>`;
 }
 function barChart(labels, data, color = "#8b5cf6", name = "") {
-  const W = 640, H = 190, pl = 34, pb = 22, pt = 10, pr = 8, max = Math.max(1, ...data), nice = Math.ceil(max / 4 * 1.0001) * 4 || 4;
-  const bw = (W - pl - pr) / labels.length, y = (v) => pt + (H - pt - pb) * (1 - v / nice);
-  let g = "";
-  for (let i = 0; i <= 4; i++) { const v = (nice / 4) * i; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#232b3b"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" fill="#8b95ab" font-size="10">${short(Math.round(v))}</text>`; }
-  const bars = data.map((v, i) => `<rect x="${pl + i * bw + bw * 0.18}" y="${y(v)}" width="${bw * 0.64}" height="${Math.max(0, y(0) - y(v))}" rx="4" fill="${color}"><title>${labels[i]}: ${fmt(v)} ${esc(name)}</title></rect>` + ((i % 2 === 0) ? `<text x="${pl + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" fill="#8b95ab" font-size="10">${labels[i]}</text>` : "")).join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}${bars}</svg>`;
+  const W = 640, H = 200, pl = 36, pb = 22, pt = 18, pr = 18, id = ++UID, max = Math.max(1, ...data), nice = Math.ceil((max / 4) * 1.0001) * 4 || 4;
+  const { g, y } = grid(W, H, pl, pr, pt, pb, nice), bw = (W - pl - pr) / labels.length, w = bw * 0.56, d = Math.min(11, bw * 0.3);
+  const bars = data.map((v, i) => {
+    const x0 = pl + i * bw + bw * 0.12, y0 = y(0), y1 = y(v), h = Math.max(0, y0 - y1);
+    return `<g class="bar3" style="animation-delay:${i * 0.04}s"><title>${labels[i]}: ${fmt(v)} ${esc(name)}</title>
+      <polygon points="${x0 + w},${y1} ${x0 + w + d},${y1 - d * 0.6} ${x0 + w + d},${y0 - d * 0.6} ${x0 + w},${y0}" fill="${mix(color, -0.45)}"/>
+      <polygon points="${x0},${y1} ${x0 + d},${y1 - d * 0.6} ${x0 + w + d},${y1 - d * 0.6} ${x0 + w},${y1}" fill="${mix(color, 0.5)}"/>
+      <rect x="${x0}" y="${y1}" width="${w}" height="${h}" fill="url(#bg${id})"/><rect x="${x0}" y="${y1}" width="${w * 0.22}" height="${h}" fill="#fff" opacity=".12"/></g>` +
+      (i % 2 === 0 ? `<text x="${x0 + w / 2}" y="${H - 6}" text-anchor="middle" fill="#8b95ab" font-size="10">${labels[i]}</text>` : "");
+  }).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="bg${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(color, .15)}"/><stop offset="1" stop-color="${mix(color, -0.3)}"/></linearGradient></defs>${g}${bars}</svg>`;
 }
 function donut(entries, centerLabel = "") {
-  const total = entries.reduce((a, e) => a + e.v, 0), R = 52, C = 2 * Math.PI * R;
+  const total = entries.reduce((a, e) => a + e.v, 0);
   if (!total) return `<div class="empty">Пока нет данных</div>`;
-  let off = 0;
+  const id = ++UID, cx = 100, cy = 52, R = 76, r = 46, ky = 0.52, hh = 10, T = Math.PI * 2;
+  const P = (rad, a, dy) => [cx + rad * Math.cos(a), cy + rad * ky * Math.sin(a) + dy];
+  const pts = (rad, a0, a1, dy) => { const o = [], n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 40))); for (let i = 0; i <= n; i++) o.push(P(rad, a0 + ((a1 - a0) * i) / n, dy)); return o; };
+  const path = (arr) => arr.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ") + "Z";
+  let a = -Math.PI / 2, k = 0;
   const segs = entries.filter((e) => e.v > 0).map((e, i) => {
-    const len = (e.v / total) * C, s = `<circle r="${R}" cx="75" cy="75" fill="none" stroke="${e.color || COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 75 75)"><title>${esc(e.k)}: ${fmt(e.v)}</title></circle>`;
-    off += len; return s;
+    const col = e.color || COLORS[i % COLORS.length], a0 = a, a1 = a + (e.v / total) * T; a = a1;
+    let out = "";
+    for (const [lo, hi] of [[-Math.PI / 2, 0], [Math.PI, 1.5 * Math.PI]]) { const b0 = Math.max(a0, lo), b1 = Math.min(a1, hi); if (b1 > b0) out += `<path d="${path([...pts(r, b0, b1, 0), ...pts(r, b1, b0, hh)])}" fill="${mix(col, -0.62)}"/>`; }
+    out += `<path d="${path([...pts(R, a0, a1, 0), ...pts(r, a1, a0, 0)])}" fill="${col}"/><path d="${path([...pts(R, a0, a1, 0), ...pts(r, a1, a0, 0)])}" fill="url(#dg${id})"/>`;
+    const f0 = Math.max(a0, 0), f1 = Math.min(a1, Math.PI);
+    if (f1 > f0) out += `<path d="${path([...pts(R, f0, f1, 0), ...pts(R, f1, f0, hh)])}" fill="${mix(col, -0.42)}"/>`;
+    out += `<path d="${path(pts(R, a0, a1, 0).concat(pts(r, a1, a0, 0)))}" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width=".8"/>`;
+    return `<g class="seg3" style="animation-delay:${0.08 * k++}s"><title>${esc(e.k)}: ${fmt(e.v)} (${Math.round((e.v / total) * 100)}%)</title>${out}</g>`;
   }).join("");
-  return `<div class="donutbox"><svg viewBox="0 0 150 150"><circle r="${R}" cx="75" cy="75" fill="none" stroke="#0f131c" stroke-width="22"/>${segs}<text x="75" y="73" text-anchor="middle" fill="#e8ecf4" font-size="20" font-weight="700">${short(total)}</text><text x="75" y="90" text-anchor="middle" fill="#8b95ab" font-size="10">${esc(centerLabel)}</text></svg>
+  return `<div class="donutbox"><svg viewBox="0 0 200 124" class="d3"><defs><linearGradient id="dg${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".32"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient>
+      <radialGradient id="ds${id}"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>
+      <ellipse cx="${cx}" cy="${cy + hh + 8}" rx="${R + 14}" ry="${R * ky + 8}" fill="url(#ds${id})"/>${segs}
+      <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="#fff" font-size="19" font-weight="800">${short(total)}</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" fill="#8b95ab" font-size="9">${esc(centerLabel)}</text></svg>
     <div class="legend" style="flex-direction:column;margin:0">${entries.map((e, i) => `<span style="--c:${e.color || COLORS[i % COLORS.length]}">${esc(e.k)} — <b style="color:#e8ecf4">${fmt(e.v)}</b> (${Math.round((e.v / total) * 100)}%)</span>`).join("")}</div></div>`;
 }
-const kpi = (label, val, sub, c) => `<div class="card kpi" style="--c:${c || "var(--acc)"}"><small>${label}</small><b>${val}</b><div class="d">${sub || "&nbsp;"}</div></div>`;
+const kpi = (label, val, sub, c) => `<div class="card kpi tilt" style="--c:${c || "var(--acc)"}"><small>${label}</small><b ${typeof val === "number" ? `data-count="${val}"` : ""}>${typeof val === "number" ? 0 : val}</b><div class="d">${sub || "&nbsp;"}</div></div>`;
 
 /* ---------- вкладки ---------- */
 async function loadOverview() { OV = await api("/panel/overview"); $("upd").textContent = "обновлено " + new Date().toLocaleTimeString("ru-RU"); const p = OV.cards.pending_payments; const b = $("bd-pay"); b.textContent = p; b.classList.toggle("hidden", !p); return OV; }
@@ -180,22 +237,22 @@ const views = {
   async overview() {
     const o = await loadOverview(), c = o.cards, s = o.series;
     return `<div class="grid g4">
-      ${kpi("Пользователей", fmt(c.users), "сегодня +" + c.new_today, "#3de0ff")}
-      ${kpi("Онлайн сейчас", fmt(c.online), "за сутки: " + fmt(c.active_day), "#34d399")}
-      ${kpi("Сообщений сегодня", fmt(c.messages_today), "всего: " + fmt(c.messages_total), "#8b5cf6")}
-      ${kpi("Заявок ждут", fmt(c.pending_payments), "отзывов: " + fmt(c.feedback), "#fbbf24")}</div>
+      ${kpi("Пользователей", c.users, "сегодня +" + c.new_today, "#3de0ff")}
+      ${kpi("Онлайн сейчас", c.online, "за сутки: " + fmt(c.active_day), "#34d399")}
+      ${kpi("Сообщений сегодня", c.messages_today, "всего: " + fmt(c.messages_total), "#8b5cf6")}
+      ${kpi("Заявок ждут", c.pending_payments, "отзывов: " + fmt(c.feedback), "#fbbf24")}</div>
     <div class="grid g2" style="margin-top:14px">
-      <div class="card"><h3>Регистрации и сообщения · 14 дней</h3>${lineChart(s.labels, [{ name: "Регистрации", data: s.registrations, color: "#3de0ff", id: "r" }, { name: "Сообщения", data: s.messages, color: "#8b5cf6", id: "m" }])}</div>
-      <div class="card"><h3>Тарифы</h3>${donut([{ k: "Free", v: o.plans.free, color: "#64748b" }, { k: "Pro", v: o.plans.pro, color: "#60a5fa" }, { k: "Ultra", v: o.plans.ultra, color: "#f472b6" }], "польз.")}</div>
+      <div class="card tilt"><h3>Регистрации и сообщения · 14 дней</h3>${lineChart(s.labels, [{ name: "Регистрации", data: s.registrations, color: "#3de0ff", id: "r" }, { name: "Сообщения", data: s.messages, color: "#8b5cf6", id: "m" }])}</div>
+      <div class="card tilt"><h3>Тарифы</h3>${donut([{ k: "Free", v: o.plans.free, color: "#64748b" }, { k: "Pro", v: o.plans.pro, color: "#60a5fa" }, { k: "Ultra", v: o.plans.ultra, color: "#f472b6" }], "польз.")}</div>
     </div>
     <div class="grid g22" style="margin-top:14px">
-      <div class="card"><h3>Токены ИИ по дням</h3>${barChart(s.labels, s.tokens, "#3de0ff", "токенов")}</div>
-      <div class="card"><h3>Платный OpenAI</h3>${paidBlock(o)}</div>
+      <div class="card tilt"><h3>Токены ИИ по дням</h3>${barChart(s.labels, s.tokens, "#3de0ff", "токенов")}</div>
+      <div class="card tilt"><h3>Платный OpenAI</h3>${paidBlock(o)}</div>
     </div>
     <div class="grid g3" style="margin-top:14px">
-      ${kpi("Знаний в мозге", fmt(c.brain), "самообучение + платные ответы", "#8b5cf6")}
-      ${kpi("Привязано Telegram", fmt(c.telegram_users), o.telegram.username ? "@" + esc(o.telegram.username) : "бот не настроен", "#229ed9")}
-      ${kpi("ИИ-провайдеров", fmt(c.providers), c.persistent ? "база сохраняется" : "база НЕ постоянная — подключи Volume", c.persistent ? "#34d399" : "#f87171")}
+      ${kpi("Знаний в мозге", c.brain, "самообучение + платные ответы", "#8b5cf6")}
+      ${kpi("Привязано Telegram", c.telegram_users, o.telegram.username ? "@" + esc(o.telegram.username) : "бот не настроен", "#229ed9")}
+      ${kpi("ИИ-провайдеров", c.providers, c.persistent ? "база сохраняется" : "база НЕ постоянная — подключи Volume", c.persistent ? "#34d399" : "#f87171")}
     </div>`;
   },
   async users() {
@@ -210,28 +267,28 @@ const views = {
   },
   async feedback() {
     const rows = await api("/panel/feedback");
-    return `<div class="card"><h3>Отзывы и пожелания (${rows.length})</h3>` + (rows.map((f) => `<div class="fb"><b>${esc(f.user_name)}</b> <span class="muted">· ${(f.created_at || "").slice(0, 16).replace("T", " ")}</span><p>${esc(f.text)}</p></div>`).join("") || `<div class="empty">Пока никто ничего не написал</div>`) + `</div>`;
+    return `<div class="card tilt"><h3>Отзывы и пожелания (${rows.length})</h3>` + (rows.map((f) => `<div class="fb"><b>${esc(f.user_name)}</b> <span class="muted">· ${(f.created_at || "").slice(0, 16).replace("T", " ")}</span><p>${esc(f.text)}</p></div>`).join("") || `<div class="empty">Пока никто ничего не написал</div>`) + `</div>`;
   },
   async ai() {
     const o = await loadOverview(), s = o.series;
     const prov = Object.entries(o.tokens_by_provider).map(([k, v]) => ({ k, v }));
-    return `<div class="grid g22"><div class="card"><h3>Платный OpenAI</h3>${paidBlock(o)}</div>
-      <div class="card"><h3>Токены по провайдерам · 14 дней</h3>${donut(prov, "токенов")}</div></div>
-      <div class="grid g22" style="margin-top:14px"><div class="card"><h3>Платные токены по дням</h3>${barChart(s.labels, s.paid_tokens, "#f472b6", "платных токенов")}</div>
-      <div class="card"><h3>Все токены по дням</h3>${lineChart(s.labels, [{ name: "Все токены", data: s.tokens, color: "#3de0ff", id: "t" }, { name: "Платные", data: s.paid_tokens, color: "#f472b6", id: "p" }])}</div></div>
+    return `<div class="grid g22"><div class="card tilt"><h3>Платный OpenAI</h3>${paidBlock(o)}</div>
+      <div class="card tilt"><h3>Токены по провайдерам · 14 дней</h3>${donut(prov, "токенов")}</div></div>
+      <div class="grid g22" style="margin-top:14px"><div class="card tilt"><h3>Платные токены по дням</h3>${barChart(s.labels, s.paid_tokens, "#f472b6", "платных токенов")}</div>
+      <div class="card tilt"><h3>Все токены по дням</h3>${lineChart(s.labels, [{ name: "Все токены", data: s.tokens, color: "#3de0ff", id: "t" }, { name: "Платные", data: s.paid_tokens, color: "#f472b6", id: "p" }])}</div></div>
       <div class="card" style="margin-top:14px"><h3>Подключённые провайдеры</h3><div class="scroll"><table><thead><tr><th>Имя</th><th>Задачи</th></tr></thead><tbody>${o.providers.map((p) => `<tr><td>${esc(p.name)}</td><td class="muted">${esc((p.tasks || []).join(", "))}</td></tr>`).join("")}</tbody></table></div></div>
       <div class="card" style="margin-top:14px"><h3>Мозг Woody</h3><div class="row"><span class="tag">всего: ${fmt(o.brain.total)}</span><span class="tag on">самообучение: ${fmt(o.brain.self_taught)}</span><span class="tag pro">из ответов ИИ: ${fmt(o.brain.from_ai)}</span></div></div>`;
   },
   async bot() {
     const o = await loadOverview(), t = o.telegram, s = o.series;
-    return `<div class="grid g22"><div class="card"><h3>Состояние бота</h3>
+    return `<div class="grid g22"><div class="card tilt"><h3>Состояние бота</h3>
       ${!t.configured ? `<div class="empty">Токен бота не задан (BOT_TOKEN / TELEGRAM_BOT_TOKEN).</div>` : `<table><tbody>
       <tr><td class="muted">Статус</td><td><span class="tag ${t.ok ? "on" : "blocked"}">${t.ok ? "работает" : "ошибка " + esc(t.error || "")}</span></td></tr>
       <tr><td class="muted">Имя</td><td>@${esc(t.username || "—")}</td></tr><tr><td class="muted">ID бота</td><td>${esc(t.id || "—")}</td></tr>
       <tr><td class="muted">Webhook</td><td style="overflow-wrap:anywhere">${esc(t.webhook || "не установлен")}</td></tr>
       <tr><td class="muted">В очереди</td><td>${fmt(t.pending)}</td></tr><tr><td class="muted">Последняя ошибка</td><td>${esc(t.last_error || "нет")}</td></tr></tbody></table>
       <div class="row" style="margin-top:12px"><button class="btn sm" id="setwh">Установить webhook</button></div>`}</div>
-      <div class="card"><h3>Привязки Telegram</h3>${donut([{ k: "С Telegram", v: o.cards.telegram_users, color: "#229ed9" }, { k: "Без Telegram", v: Math.max(0, o.cards.users - o.cards.telegram_users), color: "#334155" }], "польз.")}</div></div>
+      <div class="card tilt"><h3>Привязки Telegram</h3>${donut([{ k: "С Telegram", v: o.cards.telegram_users, color: "#229ed9" }, { k: "Без Telegram", v: Math.max(0, o.cards.users - o.cards.telegram_users), color: "#334155" }], "польз.")}</div></div>
       <div class="card" style="margin-top:14px"><h3>Новые привязки / входы через Telegram · 14 дней</h3>${barChart(s.labels, s.telegram, "#229ed9", "привязок")}</div>
       <div class="card" style="margin-top:14px"><h3>Если вход через Telegram пишет «Bot domain invalid»</h3><p class="muted">В @BotFather: <b>/setdomain</b> → выбери бота @${esc(t.username || "…")} → отправь <b>woodyai.up.railway.app</b> (без https://). Токен в Railway должен принадлежать именно этому боту.</p></div>`;
   },
@@ -263,7 +320,7 @@ function renderUsers() {
   $("ust").innerHTML = rows.map((u) => `<tr><td>${u.id}</td><td>${esc(u.name)} ${u.blocked ? '<span class="tag blocked">блок</span>' : ""}</td><td>${esc(u.email || "—")}${u.telegram_username ? ` <span class="muted">· @${esc(u.telegram_username)}</span>` : ""}</td><td><span class="tag ${esc(u.plan)}">${esc(u.plan)}</span></td><td>${fmt(u.request_count)}</td><td>${(u.created_at || "").slice(0, 10)}</td>
     <td class="row">${u.blocked ? `<button class="btn ok sm" data-ua="unblock" data-id="${u.id}">Разблок</button>` : `<button class="btn bad sm" data-ua="block" data-id="${u.id}">Блок</button>`}
     <button class="btn ghost sm" data-ua="grant_plan" data-p="pro" data-id="${u.id}">+Pro</button><button class="btn ghost sm" data-ua="grant_plan" data-p="ultra" data-id="${u.id}">+Ultra</button>
-    ${u.plan !== "free" ? `<button class="btn ghost sm" data-ua="revoke_plan" data-id="${u.id}">Снять</button>` : ""}${u.telegram_username || u.telegram_phone ? `<button class="btn ghost sm" data-ua="message" data-id="${u.id}">Написать</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Никого не найдено</td></tr>`;
+    ${u.plan !== "free" ? `<button class="btn ghost sm" data-ua="revoke_plan" data-id="${u.id}">Снять</button>` : ""}${u.telegram_username || u.telegram_phone ? `<button class="btn ghost sm" data-ua="message" data-id="${u.id}">Написать</button>` : ""}<button class="btn bad sm" data-ua="delete" data-id="${u.id}" data-name="${esc(u.name)}">Удалить</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Никого не найдено</td></tr>`;
 }
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button"); if (!t) return;
@@ -273,6 +330,7 @@ document.addEventListener("click", async (e) => {
       if (t.dataset.p) body.plan = t.dataset.p;
       if (t.dataset.ua === "message") { const m = prompt("Текст сообщения пользователю в Telegram:"); if (!m) return; body.text = m; }
       if (t.dataset.ua === "block" && !confirm("Заблокировать пользователя?")) return;
+      if (t.dataset.ua === "delete") { if (!confirm(`Удалить аккаунт «${t.dataset.name}» навсегда? Все его чаты, память и данные будут стёрты. Это нельзя отменить.`)) return; if (prompt("Для подтверждения введи слово: УДАЛИТЬ") !== "УДАЛИТЬ") return; }
       await api(`/panel/users/${t.dataset.id}/action`, { method: "POST", body: JSON.stringify(body) }); toast("Готово"); show(tab);
     } else if (t.dataset.dec) {
       const approve = t.dataset.a === "1"; const note = approve ? "" : (prompt("Причина отказа (необязательно):") || "");
@@ -295,8 +353,29 @@ async function show(t) {
   tab = t; $("title").textContent = TITLES[t]; $("side").classList.remove("open");
   document.querySelectorAll(".nav[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
   const v = $("view");
-  try { v.innerHTML = await views[t](); if (t === "users") renderUsers(); }
+  try { v.innerHTML = await views[t](); if (t === "users") renderUsers(); enhance(); }
   catch (err) { if (err.message !== "auth") v.innerHTML = `<div class="card empty">${esc(err.message)}</div>`; }
+}
+function countUp() {
+  document.querySelectorAll("[data-count]").forEach((el) => {
+    const to = +el.dataset.count, t0 = performance.now(), dur = 900;
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(Math.round(to * e)); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+function enhance() { countUp(); document.querySelectorAll("#view .card").forEach((c, i) => { c.style.animationDelay = i * 0.05 + "s"; c.classList.add("rise"); }); }
+// 3D-наклон карточек за курсором (только transform, без лагов)
+if (matchMedia("(hover:hover) and (pointer:fine)").matches && !matchMedia("(prefers-reduced-motion:reduce)").matches) {
+  let cur = null, raf = 0;
+  document.addEventListener("pointermove", (e) => {
+    const c = e.target.closest && e.target.closest(".tilt");
+    if (cur && cur !== c) { cur.style.transform = ""; cur = null; }
+    if (!c) return; cur = c;
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => { const r = c.getBoundingClientRect(), px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5;
+      c.style.transform = `perspective(900px) rotateX(${(-py * 7).toFixed(2)}deg) rotateY(${(px * 9).toFixed(2)}deg) translateZ(0)`; c.style.setProperty("--gx", (px + 0.5) * 100 + "%"); c.style.setProperty("--gy", (py + 0.5) * 100 + "%"); });
+  });
+  document.addEventListener("pointerleave", () => { if (cur) cur.style.transform = ""; }, true);
 }
 function start() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden"); show(tab);

@@ -278,3 +278,8 @@ Webhook должен быть доступен снаружи по `PUBLIC_BASE_
 
 ## Вход через Apple (v0.12.6)
 Нужен платный Apple Developer. В developer.apple.com → Identifiers создай **Services ID** (например `com.woody.web`), включи Sign in with Apple, в Configure добавь домен `woodyai.up.railway.app` и Return URL `https://woodyai.up.railway.app`. В Railway Variables: `APPLE_CLIENT_ID` = этот Services ID.
+
+## v0.12.7
+- Админка: исправлены 500 (каждая метрика обзора изолирована), кнопка «Удалить аккаунт» (с подтверждением), 3D-графики (кольцевая, столбчатая, линейная), анимации, счётчики, наклон карточек.
+- Кнопка Apple теперь третьим рядом под Telegram и Google.
+- Apple: `APPLE_CLIENT_ID` = Services ID из developer.apple.com (Identifiers → Services IDs), домен `woodyai.up.railway.app`, Return URL `https://woodyai.up.railway.app`.

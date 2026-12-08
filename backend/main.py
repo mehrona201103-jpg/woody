@@ -98,7 +98,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Woody", version="0.12.6", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.12.7", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -483,7 +483,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.6", "build": "2026-12-07-3d"}
+    return {"version": "0.12.7", "build": "2026-12-07-3d"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -604,22 +604,32 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
     days = [(day0 - timedelta(days=i)) for i in range(13, -1, -1)]
     keys = [d.strftime("%Y-%m-%d") for d in days]
 
+    def safe(fn, default):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 — одна сломанная метрика не должна ронять всю панель
+            db.rollback()
+            logger.warning("admin overview metric failed: %s", exc)
+            return default
+
     def per_day(col, extra=None) -> list[int]:
-        q = select(func.strftime("%Y-%m-%d", col) if not _db_is_pg() else func.to_char(col, "YYYY-MM-DD"), func.count()).where(col >= days[0])
-        if extra is not None:
-            q = q.where(extra)
-        m = dict(db.execute(q.group_by(1)).all())
-        return [int(m.get(k, 0)) for k in keys]
+        def run():
+            q = select(func.date(col), func.count()).where(col >= days[0])
+            if extra is not None:
+                q = q.where(extra)
+            m = {str(k)[:10]: int(v) for k, v in db.execute(q.group_by(func.date(col))).all()}
+            return [m.get(k, 0) for k in keys]
+        return safe(run, [0] * len(keys))
 
     def cnt(model, *conds) -> int:
-        return int(db.scalar(select(func.count()).select_from(model).where(*conds)) or 0)
+        return safe(lambda: int(db.scalar(select(func.count()).select_from(model).where(*conds)) or 0), 0)
 
     users_n = cnt(User)
     online = cnt(User, User.last_seen >= now - timedelta(minutes=5))
     active_day = cnt(User, User.last_seen >= now - timedelta(days=1))
     plans = {k: cnt(User, User.plan == k) for k in ("pro", "ultra")}
     plans["free"] = max(0, users_n - plans["pro"] - plans["ultra"])
-    usage_rows = db.scalars(select(ApiUsage).where(ApiUsage.day >= keys[0])).all()
+    usage_rows = safe(lambda: db.scalars(select(ApiUsage).where(ApiUsage.day >= keys[0])).all(), [])
     tok_by_day = {k: 0 for k in keys}
     paid_by_day = {k: 0 for k in keys}
     by_provider: dict[str, int] = {}
@@ -629,18 +639,21 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
         if u.paid:
             paid_by_day[u.day] = paid_by_day.get(u.day, 0) + t
         by_provider[u.provider + (" (платный)" if u.paid else "")] = by_provider.get(u.provider + (" (платный)" if u.paid else ""), 0) + t
-    paid_total = int(db.scalar(select(func.coalesce(func.sum(ApiUsage.prompt_tokens + ApiUsage.completion_tokens), 0)).where(ApiUsage.paid == True)) or 0)  # noqa: E712
-    free_total = int(db.scalar(select(func.coalesce(func.sum(ApiUsage.prompt_tokens + ApiUsage.completion_tokens), 0)).where(ApiUsage.paid == False)) or 0)  # noqa: E712
+    def tok_sum(*conds) -> int:
+        return safe(lambda: int(db.scalar(select(func.coalesce(func.sum(ApiUsage.prompt_tokens + ApiUsage.completion_tokens), 0)).where(*conds)) or 0), 0)
+
+    paid_total = tok_sum(ApiUsage.paid.is_(True))
+    free_total = tok_sum(ApiUsage.paid.is_(False))
     try:
         budget = int(float(os.getenv("PAID_TOKEN_BUDGET") or 0))
     except ValueError:
         budget = 0
-    paid_month = int(db.scalar(select(func.coalesce(func.sum(ApiUsage.prompt_tokens + ApiUsage.completion_tokens), 0)).where(ApiUsage.paid == True, ApiUsage.day >= now.strftime("%Y-%m-01"))) or 0)  # noqa: E712
+    paid_month = tok_sum(ApiUsage.paid.is_(True), ApiUsage.day >= now.strftime("%Y-%m-01"))
     pending = cnt(PaymentRequest, PaymentRequest.status == "pending", PaymentRequest.plan != "donate")
     tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
-    brain = Mind(db).stats()
+    brain = safe(lambda: Mind(db).stats(), {"total": 0, "from_ai": 0, "self_taught": 0})
     return {
-        "now": now.isoformat(), "version": "0.12.6",
+        "now": now.isoformat(), "version": "0.12.7",
         "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
                   "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
                   "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,
@@ -693,6 +706,27 @@ def admin_panel_user_detail(user_id: int, request: Request, db: Session = Depend
             "blocked":bool(state.blocked) if state else False,"plan_access":bool(state.plan_access) if state else True,
             "telegram_username":tg.username if tg else None,"telegram_phone":tg.phone if tg else None,"telegram_id":tg.telegram_id if tg else None}
 
+def _purge_user(db: Session, uid: int) -> None:
+    """Полное удаление аккаунта и всех его данных (дети → родители, по зависимостям таблиц)."""
+    from sqlalchemy import delete, update
+    from backend.database.models import Base, Setting
+    try:
+        db.execute(update(User).where(User.referred_by == uid).values(referred_by=None))
+        db.execute(delete(Setting).where(Setting.key.like(f"u{uid}:%")))
+        for table in reversed(Base.metadata.sorted_tables):
+            if table.name == "users":
+                continue
+            for col in ("user_id", "owner_id", "invitee_id"):
+                if col in table.c:
+                    db.execute(delete(table).where(table.c[col] == uid))
+        db.execute(delete(User).where(User.id == uid))
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.warning("delete user %s failed: %s", uid, exc)
+        raise HTTPException(409, "Не удалось удалить: у аккаунта есть связанные данные (например, группы с другими участниками).") from None
+
+
 @app.post("/api/admin/panel/users/{user_id}/action")
 async def admin_panel_user_action(user_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
     _admin_auth(request); body = await request.json(); action = str(body.get("action") or "")
@@ -709,6 +743,9 @@ async def admin_panel_user_action(user_id: int, request: Request, db: Session = 
         if plan not in ("pro", "ultra"): raise HTTPException(400, "Неверный тариф")
         from backend.core.billing import activate_plan
         activate_plan(db, u, plan, str(body.get("period") or "month"))
+    elif action == "delete":
+        _purge_user(db, user_id)
+        return {"ok": True, "deleted": True}
     elif action == "message":
         tg = db.scalar(select(TelegramBinding).where(TelegramBinding.user_id == user_id))
         msg = str(body.get("text") or "").strip()
