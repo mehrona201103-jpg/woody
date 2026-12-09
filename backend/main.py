@@ -22,13 +22,14 @@ from sqlalchemy.orm import Session
 
 from backend.actions.device import capabilities
 from backend.config import BASE_DIR, get_settings, provider_config_problems, setup_logging
-from backend.core.ai_router import AIRouter
+from backend.core.ai_router import AIRouter, set_user_models
 from backend.core.brain import PENDING, Brain, load_emotion, split_tone
 from backend.core.billing import PLANS, FREE_LIMIT, RESET_HOURS, can_request, bump_usage, effective_plan, remaining_requests, current_limit
-from backend.core import codegen, agent as code_agent, jarvis
+from backend.core import codegen, agent as code_agent, jarvis, runner as code_runner
 from backend.core.admin_notify import notify_feedback, notify_payment, decide_payment, handle_update, setup_webhook, bot_token
 from backend.core import admin_panel
-from backend.database.models import Feedback, PaymentRequest, Referral, GroupRead, PushSubscription, TelegramBinding, UserAdminState
+from backend.database.models import (Feedback, PaymentRequest, Referral, GroupRead, PushSubscription, TelegramBinding, UserAdminState,
+                                     Broadcast, ChatShare, ChatInvite)
 from backend.core.identity import IdentityService
 from backend.core.learning import LearningService
 from backend.core.mind import Mind
@@ -95,10 +96,14 @@ async def lifespan(_: FastAPI):
         logger.warning("Есть TELEGRAM_ADMIN_BOT_TOKEN, но нет PUBLIC_BASE_URL — бот не получит /start. Задай PUBLIC_BASE_URL=https://woodyai.up.railway.app")
     else:
         logger.warning("TELEGRAM_ADMIN_BOT_TOKEN не задан — админ-бот выключен")
+    code_runner.harden()
+    reaper = asyncio.create_task(code_runner.reaper())
     yield
+    reaper.cancel()
+    code_runner.stop_all()
 
 
-app = FastAPI(title="Woody", version="0.12.8", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.13.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -226,6 +231,8 @@ class SettingsBody(BaseModel):
     voice_engine: str | None = None
     voice_name: str | None = None
     currency: str | None = None
+    disabled_models: str | None = Field(default=None, max_length=400)
+    ai_combine: bool | None = None
 
 
 class TTSBody(BaseModel):
@@ -483,7 +490,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.12.8", "build": "2026-12-07-3d"}
+    return {"version": "0.13.0", "build": "2026-12-10-code"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -653,7 +660,7 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
     tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
     brain = safe(lambda: Mind(db).stats(), {"total": 0, "from_ai": 0, "self_taught": 0})
     return {
-        "now": now.isoformat(), "version": "0.12.8",
+        "now": now.isoformat(), "version": "0.13.0",
         "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
                   "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
                   "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,
@@ -796,6 +803,58 @@ async def admin_panel_decide(request: Request, db: Session = Depends(get_db)) ->
 
 
 # ------------------------------------------------------------------ привязка Telegram пользователя
+class BroadcastBody(BaseModel):
+    title: str = Field(default="", max_length=120)
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/api/admin/panel/broadcast")
+def admin_broadcast(body: BroadcastBody, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Рассылка: окно появится у тех, кто сейчас онлайн в приложении. Офлайн-пользователи её не получат."""
+    _admin_auth(request)
+    row = Broadcast(title=body.title.strip(), text=body.text.strip())
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "online": _online_count(db)}
+
+
+@app.get("/api/admin/panel/broadcasts")
+def admin_broadcasts(request: Request, db: Session = Depends(get_db)) -> dict:
+    _admin_auth(request)
+    rows = db.scalars(select(Broadcast).order_by(Broadcast.id.desc()).limit(30)).all()
+    return {"online": _online_count(db), "items": [{"id": b.id, "title": b.title, "text": b.text, "created_at": b.created_at.isoformat() if b.created_at else None} for b in rows]}
+
+
+@app.delete("/api/admin/panel/broadcasts/{bid}")
+def admin_broadcast_delete(bid: int, request: Request, db: Session = Depends(get_db)) -> dict:
+    _admin_auth(request)
+    db.execute(delete(Broadcast).where(Broadcast.id == bid))
+    db.commit()
+    return {"deleted": bid}
+
+
+def _online_count(db: Session) -> int:
+    since = datetime.utcnow() - timedelta(seconds=120)
+    return db.scalar(select(func.count()).select_from(User).where(User.last_seen.is_not(None), User.last_seen > since)) or 0
+
+
+@app.get("/api/broadcast/poll")
+def broadcast_poll(after: int = -1, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    """Приложение опрашивает каждые ~15 с. Первый вызов (after=-1) только запоминает «точку отсчёта» —
+    старые рассылки новому/вернувшемуся пользователю не показываются. Сообщения старше 3 минут тоже не отдаём."""
+    try:
+        user.last_seen = datetime.utcnow()
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+    latest = db.scalar(select(func.max(Broadcast.id))) or 0
+    if after < 0:
+        return {"latest": latest, "items": []}
+    fresh = datetime.utcnow() - timedelta(minutes=3)
+    rows = db.scalars(select(Broadcast).where(Broadcast.id > after, Broadcast.created_at > fresh).order_by(Broadcast.id).limit(5)).all()
+    return {"latest": latest, "items": [{"id": b.id, "title": b.title, "text": b.text} for b in rows]}
+
+
 @app.post("/api/telegram/link")
 async def telegram_link_create(user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     import secrets
@@ -1214,11 +1273,15 @@ def status(user: User | None = Depends(get_user_optional), db: Session = Depends
 
 
 # ------------------------------------------------------------------ chat / voice
-def _own_chat(db: Session, user: User, chat_id: int | None, title_hint: str = "") -> ChatSession:
-    """Возвращает чат пользователя; если chat_id нет — создаёт новый."""
+def _is_chat_member(db: Session, user: User, chat_id: int) -> bool:
+    return db.scalar(select(ChatShare.id).where(ChatShare.chat_id == chat_id, ChatShare.user_id == user.id)) is not None
+
+
+def _own_chat(db: Session, user: User, chat_id: int | None, title_hint: str = "", allow_shared: bool = False) -> ChatSession:
+    """Возвращает чат пользователя; если chat_id нет — создаёт новый. allow_shared — пускает и участников по приглашению."""
     if chat_id:
         chat = db.get(ChatSession, chat_id)
-        if chat is None or chat.user_id != user.id:
+        if chat is None or (chat.user_id != user.id and not (allow_shared and _is_chat_member(db, user, chat_id))):
             raise HTTPException(404, {"code": "no_chat", "message": "Чат не найден."})
         return chat
     chat = ChatSession(user_id=user.id, title=(title_hint.strip().replace("\n", " ")[:40] or "Новый чат"))
@@ -1256,6 +1319,7 @@ async def _see(body: ChatBody, user: User, db: Session, chat: ChatSession) -> di
 
 
 async def _chat(body: ChatBody, user: User, db: Session, source: str = "text") -> dict:
+    _apply_models(db, user)
     command = body.text.strip().lower()
     if not body.image and re.search(r"(?:начинай|начни|запусти|начать)\s+(?:само\s*)?обучени", command):
         started = LEARNER.start(router, SessionLocal, settings.self_learn_max)
@@ -1280,7 +1344,7 @@ async def _chat(body: ChatBody, user: User, db: Session, source: str = "text") -
             "tone": "sad",
             "state": {"emotion": "sad", "activity": "idle"},
         }
-    chat = _own_chat(db, user, body.chat_id, body.text)
+    chat = _own_chat(db, user, body.chat_id, body.text, allow_shared=True)
     if body.image:
         result = await _see(body, user, db, chat)
     else:
@@ -1309,8 +1373,11 @@ EXPORT_DIR = Path(settings.db_path).parent / "exports"
 
 
 class CodeBody(BaseModel):
-    text: str = Field(min_length=1, max_length=6000)
+    text: str = Field(default="", max_length=6000)
     new_project: bool = False
+    action: str | None = Field(default=None, max_length=12)   # run | stop | logs | deploy
+    run: bool = False                                          # запустить сразу после создания
+    railway_token: str | None = Field(default=None, max_length=300)  # токен самого пользователя (не сохраняется)
 
 
 CODE_JOBS: dict[str, "code_agent.Job"] = {}
@@ -1326,8 +1393,12 @@ def _gc_jobs() -> None:
 @app.post("/api/code")
 async def woody_code(body: CodeBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     """Запускает агента Woody Code. Прогресс — GET /api/code/job/{id}."""
-    if effective_plan(user) != "ultra":
-        raise HTTPException(403, {"code": "need_ultra", "message": "Woody Code доступен на тарифе Ultra."})
+    plan = effective_plan(user)
+    if plan not in ("pro", "ultra"):
+        raise HTTPException(403, {"code": "need_plan", "message": "Woody Code доступен на тарифах Pro и Ultra."})
+    if not body.text.strip() and not body.action:
+        raise HTTPException(422, {"code": "empty", "message": "Напиши, что нужно сделать."})
+    _apply_models(db, user)
     ok, usage = can_request(user, db)
     if not ok:
         return {"error": "limit_exceeded", "reply": "Лимит закончился. Подожди сброса или возьми тариф на год.", "usage": usage}
@@ -1339,6 +1410,7 @@ async def woody_code(body: CodeBody, user: User = Depends(require_user), db: Ses
     jid = secrets.token_urlsafe(8).replace("-", "a").replace("_", "b")
     CODE_JOBS[jid] = job
     uid = user.id
+    terminal_ok = PermissionManager(db, uid).status("terminal") == "allowed"
 
     def count() -> None:
         with SessionLocal() as s2:
@@ -1346,11 +1418,114 @@ async def woody_code(body: CodeBody, user: User = Depends(require_user), db: Ses
             if u2:
                 bump_usage(s2, u2)
 
+    def consume_perm() -> None:
+        with SessionLocal() as s2:
+            PermissionManager(s2, uid).check("terminal")   # «разрешить один раз» тратится при реальном запуске
+
     ws = CODE_WS.setdefault(uid, {})
     if body.new_project:
+        code_runner.stop_user(uid)
         ws.clear()
-    asyncio.create_task(code_agent.run_agent(router, job, body.text.strip(), ws, EXPORT_DIR, body.new_project, count))
+    opts = {"plan": plan, "terminal_ok": terminal_ok, "perm_cb": consume_perm, "action": body.action, "run": body.run,
+            "railway_token": (body.railway_token or "").strip() or None}
+    asyncio.create_task(code_agent.run_agent(router, job, body.text.strip(), ws, EXPORT_DIR, body.new_project, count, opts))
     return {"job": jid}
+
+
+@app.get("/api/code/workspace")
+def woody_code_workspace(user: User = Depends(require_user)) -> dict:
+    from backend.core import railway as code_railway
+    ws = CODE_WS.get(user.id) or {}
+    files = ws.get("files") or {}
+    return {"name": ws.get("name"), "files": [{"path": p, "size": len(c)} for p, c in sorted(files.items())],
+            "runs": [r.public() for r in code_runner.for_user(user.id)], "run_enabled": code_runner.enabled(), "plan": effective_plan(user),
+            "owner_railway": bool(code_railway.owner_token()), "deployed": (ws.get("railway") or {}).get("domain")}
+
+
+@app.get("/api/code/file")
+def woody_code_file(path: str, user: User = Depends(require_user)) -> dict:
+    files = (CODE_WS.get(user.id) or {}).get("files") or {}
+    if path not in files:
+        raise HTTPException(404, {"code": "no_file", "message": "Файл не найден."})
+    return {"path": path, "content": files[path][:200_000]}
+
+
+def _own_run(rid: str, user: User):
+    run = code_runner.get(rid)
+    if run is None or run.user_id != user.id:
+        raise HTTPException(404, {"code": "no_run", "message": "Запуск не найден."})
+    return run
+
+
+@app.post("/api/code/runs/{rid}/stop")
+def woody_code_stop(rid: str, user: User = Depends(require_user)) -> dict:
+    _own_run(rid, user)
+    code_runner.stop(rid)
+    return {"stopped": rid}
+
+
+@app.get("/api/code/runs/{rid}/logs")
+def woody_code_logs(rid: str, user: User = Depends(require_user)) -> dict:
+    run = _own_run(rid, user)
+    return {"logs": code_runner.tail(run, 120, 12000), "run": run.public()}
+
+
+_HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "content-encoding", "te", "trailer", "upgrade",
+        "proxy-authenticate", "proxy-authorization", "set-cookie", "content-security-policy", "x-frame-options"}
+_LS_SHIM = ("<script>(function(){try{window.localStorage.getItem('x')}catch(e){var m=function(){var d={};return{getItem:function(k){return k in d?d[k]:null},"
+            "setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},"
+            "get length(){return Object.keys(d).length}}};try{Object.defineProperty(window,'localStorage',{value:m()});"
+            "Object.defineProperty(window,'sessionStorage',{value:m()})}catch(_){}}})();</script>")
+_ATTR_RE = re.compile(r"(\s(?:href|src|action|poster)\s*=\s*[\"'])/(?!/)", re.I)
+_CSSURL_RE = re.compile(r"url\((['\"]?)/(?!/)")
+_PREVIEW_STOPPED = ("<meta charset=utf-8><body style='font:16px system-ui;background:#0d0f14;color:#ddd;padding:40px'>"
+                    "Этот запуск остановлен или истёк. Попроси Woody Code запустить проект снова.")
+
+
+@app.api_route("/preview/{rid}", methods=["GET", "HEAD"])
+def preview_root(rid: str) -> Response:
+    return Response(status_code=307, headers={"Location": f"/preview/{rid}/"})
+
+
+@app.api_route("/preview/{rid}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+async def preview_proxy(rid: str, path: str, request: Request) -> Response:
+    """Публичная ссылка на запущенный проект. Секретом служит случайный id. Страницы отдаются в песочнице (CSP sandbox),
+    поэтому код проекта не может добраться до сессии Woody в этом же браузере."""
+    cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*"}
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=cors)
+    run = code_runner.get(rid)
+    if run is None or not run.alive():
+        return Response(_PREVIEW_STOPPED, status_code=410, media_type="text/html")
+    port = run.real_port or run.port
+    fwd = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "accept", "accept-language", "user-agent", "range", "if-none-match", "if-modified-since")}
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+            r = await client.request(request.method, f"http://127.0.0.1:{port}/{path}", params=dict(request.query_params), content=await request.body(), headers=fwd)
+    except httpx.HTTPError:
+        return Response("Проект не отвечает. Посмотри логи в Woody Code (/logs).", status_code=502, media_type="text/plain; charset=utf-8", headers=cors)
+    headers = {k: v for k, v in r.headers.items() if k.lower() not in _HOP}
+    loc = headers.get("location")
+    if loc and loc.startswith("/") and not loc.startswith("//"):
+        headers["location"] = f"/preview/{rid}{loc}"
+    headers.update(cors)
+    headers["Content-Security-Policy"] = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+    headers["X-Content-Type-Options"] = "nosniff"
+    ctype = r.headers.get("content-type", "")
+    body = r.content
+    pre = f"/preview/{rid}"
+    if "text/html" in ctype and len(body) < 3_000_000:
+        html = _ATTR_RE.sub(lambda m: m.group(1) + pre + "/", body.decode(r.encoding or "utf-8", "replace"))
+        inject = f'<base href="{pre}/">' + _LS_SHIM
+        if re.search(r"<head", html, re.I):
+            html = re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + inject, html, count=1, flags=re.I)
+        else:
+            html = inject + html
+        body = html.encode("utf-8")
+        headers["content-type"] = "text/html; charset=utf-8"
+    elif "text/css" in ctype and len(body) < 2_000_000:
+        body = _CSSURL_RE.sub(lambda m: f"url({m.group(1)}{pre}/", body.decode(r.encoding or "utf-8", "replace")).encode("utf-8")
+    return Response(body, status_code=r.status_code, headers=headers)
 
 
 @app.get("/api/code/job/{jid}")
@@ -1430,8 +1605,12 @@ def history(user: User = Depends(require_user), db: Session = Depends(get_db)) -
 # ------------------------------------------------------------------ история чатов (как в ChatGPT)
 @app.get("/api/chats")
 def list_chats(user: User = Depends(require_user), db: Session = Depends(get_db)) -> list[dict]:
-    rows = db.scalars(select(ChatSession).where(ChatSession.user_id == user.id).order_by(ChatSession.updated_at.desc()).limit(200))
-    return [{"id": c.id, "title": c.title} for c in rows]
+    mine = db.scalars(select(ChatSession).where(ChatSession.user_id == user.id).order_by(ChatSession.updated_at.desc()).limit(200)).all()
+    joined = db.scalars(select(ChatSession).join(ChatShare, ChatShare.chat_id == ChatSession.id).where(ChatShare.user_id == user.id).order_by(ChatSession.updated_at.desc()).limit(100)).all()
+    shared_ids = set(db.scalars(select(ChatShare.chat_id).where(ChatShare.chat_id.in_([c.id for c in mine] or [0]))))
+    out = [{"id": c.id, "title": c.title, "shared": c.id in shared_ids, "owner": True} for c in mine]
+    out += [{"id": c.id, "title": c.title, "shared": True, "owner": False} for c in joined]
+    return out
 
 
 @app.post("/api/chats")
@@ -1441,10 +1620,65 @@ def new_chat(user: User = Depends(require_user), db: Session = Depends(get_db)) 
 
 
 @app.get("/api/chats/{chat_id}/messages")
-def chat_messages(chat_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)) -> list[dict]:
-    _own_chat(db, user, chat_id)
-    rows = db.scalars(select(Conversation).where(Conversation.user_id == user.id, Conversation.chat_id == chat_id).order_by(Conversation.id))
-    return [{"id": r.id, "role": r.role, "text": r.text} for r in rows]
+def chat_messages(chat_id: int, after: int = 0, user: User = Depends(require_user), db: Session = Depends(get_db)) -> list[dict]:
+    chat = _own_chat(db, user, chat_id, allow_shared=True)
+    rows = db.scalars(select(Conversation).where(Conversation.chat_id == chat_id, Conversation.id > after).order_by(Conversation.id).limit(500)).all()
+    shared = db.scalar(select(ChatShare.id).where(ChatShare.chat_id == chat_id)) is not None
+    names = {}
+    if shared:
+        ids = {r.user_id for r in rows if r.role == "USER"}
+        names = {u.id: u.name for u in db.scalars(select(User).where(User.id.in_(ids or {0})))}
+    return [{"id": r.id, "role": r.role, "text": r.text, "uid": r.user_id,
+             "author": names.get(r.user_id) if (shared and r.role == "USER") else None, "mine": r.user_id == user.id} for r in rows]
+
+
+def _chat_people(db: Session, chat: ChatSession) -> list[dict]:
+    ids = [chat.user_id] + list(db.scalars(select(ChatShare.user_id).where(ChatShare.chat_id == chat.id)))
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids)))}
+    return [{"id": i, "name": users[i].name, "picture": users[i].picture, "owner": i == chat.user_id} for i in ids if i in users]
+
+
+@app.get("/api/chats/{chat_id}/members")
+def chat_members(chat_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    chat = _own_chat(db, user, chat_id, allow_shared=True)
+    return {"id": chat.id, "title": chat.title, "me": user.id, "members": _chat_people(db, chat)}
+
+
+class JoinBody(BaseModel):
+    token: str = Field(min_length=8, max_length=80)
+
+
+def _hash_token(token: str) -> str:
+    import hashlib
+    return hashlib.sha256(token.strip().encode()).hexdigest()
+
+
+@app.post("/api/chats/{chat_id}/invite")
+def chat_invite(chat_id: int, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    """Ссылка-приглашение в этот чат с Woody: друг открывает её и работает с Woody вместе с тобой."""
+    chat = _own_chat(db, user, chat_id, allow_shared=True)
+    old = db.scalars(select(ChatInvite).where(ChatInvite.chat_id == chat.id).order_by(ChatInvite.id.desc())).all()
+    for extra in old[19:]:
+        db.delete(extra)
+    token = _secrets.token_urlsafe(18)
+    db.add(ChatInvite(chat_id=chat.id, token_hash=_hash_token(token), created_by=user.id))
+    db.commit()
+    base = settings.public_base_url or str(request.base_url).rstrip("/")
+    return {"token": token, "url": f"{base.rstrip('/')}/?join={token}"}
+
+
+@app.post("/api/chats/join")
+def chat_join(body: JoinBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    inv = db.scalar(select(ChatInvite).where(ChatInvite.token_hash == _hash_token(body.token)))
+    chat = db.get(ChatSession, inv.chat_id) if inv else None
+    if chat is None:
+        raise HTTPException(404, {"code": "bad_invite", "message": "Приглашение недействительно или устарело."})
+    if chat.user_id != user.id and not _is_chat_member(db, user, chat.id):
+        if len(_chat_people(db, chat)) >= 8:
+            raise HTTPException(409, {"code": "chat_full", "message": "В этом чате уже максимум участников (8)."})
+        db.add(ChatShare(chat_id=chat.id, user_id=user.id))
+        db.commit()
+    return {"id": chat.id, "title": chat.title}
 
 
 @app.put("/api/chats/{chat_id}")
@@ -1457,8 +1691,14 @@ def rename_chat(chat_id: int, body: GroupBody, user: User = Depends(require_user
 
 @app.delete("/api/chats/{chat_id}")
 def delete_chat(chat_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
-    chat = _own_chat(db, user, chat_id)
-    db.execute(delete(Conversation).where(Conversation.user_id == user.id, Conversation.chat_id == chat_id))
+    chat = _own_chat(db, user, chat_id, allow_shared=True)
+    if chat.user_id != user.id:  # участник просто выходит из чужого чата
+        db.execute(delete(ChatShare).where(ChatShare.chat_id == chat_id, ChatShare.user_id == user.id))
+        db.commit()
+        return {"left": chat_id}
+    db.execute(delete(Conversation).where(Conversation.chat_id == chat_id))
+    db.execute(delete(ChatShare).where(ChatShare.chat_id == chat_id))
+    db.execute(delete(ChatInvite).where(ChatInvite.chat_id == chat_id))
     db.delete(chat)
     db.commit()
     return {"deleted": chat_id}
@@ -1467,8 +1707,10 @@ def delete_chat(chat_id: int, user: User = Depends(require_user), db: Session = 
 @app.post("/api/chats/{chat_id}/truncate")
 def truncate_chat(chat_id: int, body: TruncateBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     """Изменение сообщения: удаляем его и всё после него — потом фронтенд отправляет исправленный текст заново."""
-    _own_chat(db, user, chat_id)
-    res = db.execute(delete(Conversation).where(Conversation.user_id == user.id, Conversation.chat_id == chat_id, Conversation.id >= body.from_id))
+    chat = _own_chat(db, user, chat_id, allow_shared=True)
+    if chat.user_id != user.id:
+        raise HTTPException(403, {"code": "not_owner", "message": "В общем чате сообщения меняет только хозяин чата."})
+    res = db.execute(delete(Conversation).where(Conversation.chat_id == chat_id, Conversation.id >= body.from_id))
     db.commit()
     return {"removed": res.rowcount}
 
@@ -1550,9 +1792,56 @@ def notifications(user: User = Depends(require_user), db: Session = Depends(get_
             GroupMessage.group_id == member.group_id, GroupMessage.id > last_read,
             (GroupMessage.user_id.is_(None)) | (GroupMessage.user_id != user.id))) or 0
         if count:
-            items.append({"group_id":member.group_id,"name":group.name if group else "Группа","count":count})
+            items.append({"group_id":member.group_id,"name":_group_title(db, group, user) if group else "Группа","count":count,"kind":(group.kind if group else "group")})
             total += count
     return {"unread":total,"groups":items}
+
+
+def _dm_other(db: Session, group: Group, user: User) -> User | None:
+    uid = db.scalar(select(GroupMember.user_id).where(GroupMember.group_id == group.id, GroupMember.user_id != user.id))
+    return db.get(User, uid) if uid else None
+
+
+def _group_title(db: Session, group: Group, user: User) -> str:
+    if (group.kind or "group") == "dm":
+        other = _dm_other(db, group, user)
+        return other.name if other else "Личный чат"
+    return group.name
+
+
+class DMBody(BaseModel):
+    name: str | None = Field(default=None, max_length=50)
+    user_id: int | None = None
+
+
+@app.post("/api/dm")
+def open_dm(body: DMBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    """Личная переписка с другим пользователем (создаётся один раз, дальше открывается та же)."""
+    if body.user_id:
+        target = db.get(User, body.user_id)
+        found = [target] if target else []
+    elif body.name and body.name.strip():
+        found = db.scalars(select(User).where(func.lower(User.name) == body.name.strip().lower(), User.id != user.id)).all()
+    else:
+        raise HTTPException(422, {"code": "no_name", "message": "Напиши имя человека."})
+    if not found:
+        raise HTTPException(404, {"code": "no_user", "message": "Не нашёл такого пользователя. Проверь имя."})
+    if len(found) > 1:
+        raise HTTPException(409, {"code": "ambiguous", "message": "Людей с таким именем несколько — попроси человека сменить имя на уникальное."})
+    target = found[0]
+    if target.id == user.id:
+        raise HTTPException(422, {"code": "self", "message": "Себе писать не нужно."})
+    mine = select(GroupMember.group_id).where(GroupMember.user_id == user.id)
+    theirs = select(GroupMember.group_id).where(GroupMember.user_id == target.id)
+    existing = db.scalars(select(Group).where(Group.kind == "dm", Group.id.in_(mine), Group.id.in_(theirs))).first()
+    if existing is None:
+        existing = Group(name="", kind="dm", owner_id=user.id)
+        db.add(existing)
+        db.flush()
+        db.add(GroupMember(group_id=existing.id, user_id=user.id))
+        db.add(GroupMember(group_id=existing.id, user_id=target.id))
+        db.commit()
+    return {"id": existing.id, "name": target.name, "kind": "dm"}
 
 
 @app.get("/api/groups")
@@ -1563,7 +1852,8 @@ def list_groups(user: User = Depends(require_user), db: Session = Depends(get_db
         last = db.scalars(select(GroupMessage).where(GroupMessage.group_id == g.id).order_by(GroupMessage.id.desc()).limit(1)).first()
         out.append({
             "id": g.id,
-            "name": g.name,
+            "name": _group_title(db, g, user),
+            "kind": g.kind or "group",
             "last_text": (last.text[:80] if last else ""),
             "last_at": last.created_at.isoformat() if last and last.created_at else None,
             "members": db.scalar(select(func.count()).select_from(GroupMember).where(GroupMember.group_id == g.id)) or 0,
@@ -1584,7 +1874,7 @@ def create_group(body: GroupBody, user: User = Depends(require_user), db: Sessio
 @app.get("/api/groups/{group_id}")
 def group_info(group_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     group = _member(db, group_id, user)
-    return {"id": group.id, "name": group.name, "me": user.id, "members": _members_payload(db, group_id)}
+    return {"id": group.id, "name": _group_title(db, group, user), "kind": group.kind or "group", "me": user.id, "members": _members_payload(db, group_id)}
 
 
 @app.get("/api/users/suggest")
@@ -1597,7 +1887,8 @@ def suggest_users(q: str = "", user: User = Depends(require_user), db: Session =
 
 @app.post("/api/groups/{group_id}/members")
 def add_member(group_id: int, body: MemberBody, user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
-    _member(db, group_id, user)
+    if (_member(db, group_id, user).kind or "group") == "dm":
+        raise HTTPException(400, {"code": "dm", "message": "В личную переписку людей не добавляют."})
     found = db.scalars(select(User).where(func.lower(User.name) == body.name.strip().lower())).all()
     if not found:
         raise HTTPException(404, {"code": "no_user", "message": f"Не нашёл пользователя «{body.name.strip()}». Проверь имя."})
@@ -1648,7 +1939,7 @@ async def post_group_message(group_id: int, body: GroupMsgBody, user: User = Dep
     recent = list(reversed(db.scalars(select(GroupMessage).where(GroupMessage.group_id == group_id).order_by(GroupMessage.id.desc()).limit(14)).all()))
     convo = [{"role": "assistant" if m.user_id is None else "user",
               "content": m.text if m.user_id is None else f"{names.get(m.user_id, 'Кто-то')}: {m.text}"} for m in recent]
-    system = (f"Ты — Woody, участник группового чата «{group.name}». В чате люди: {', '.join(names.values())}. "
+    system = (f"Ты — Woody, участник {'личной переписки' if (group.kind or 'group') == 'dm' else 'группового чата «' + group.name + '»'}. В чате люди: {', '.join(names.values())}. "
               "Отвечай по-русски коротко и дружелюбно, обращайся к тому, кто написал, по имени. Ко всем относись одинаково. "
               "Код пиши в блоках ```язык.")
     mind = Mind(db)
@@ -1789,6 +2080,9 @@ def update_settings(body: SettingsBody, user: User = Depends(require_user), db: 
         if value is not None:
             if name == "currency" and str(value).upper() not in ("TJS", "RUB", "USD"):
                 raise HTTPException(422, "Валюта должна быть TJS, RUB или USD")
+            if name == "disabled_models":
+                known = {p.name.lower(): p.name for p in router.providers}
+                value = ",".join(sorted({known[x.strip().lower()] for x in str(value).split(",") if x.strip().lower() in known}))
             try:
                 us.set(name, str(value).upper() if name == "currency" else value)
             except ValueError as exc:
@@ -1799,6 +2093,22 @@ def update_settings(body: SettingsBody, user: User = Depends(require_user), db: 
 @app.get("/api/providers")
 def providers() -> dict:
     return {"providers": router.status(), "configured": bool(router.providers)}
+
+
+def _apply_models(db: Session, user: User) -> None:
+    """Применяет к текущему запросу выбор пользователя: какие ИИ-модели включены и объединять ли их ответы."""
+    us = UserSettings(db, user.id)
+    off = [x for x in str(us.get("disabled_models") or "").split(",") if x.strip()]
+    set_user_models(off, bool(us.get("ai_combine")))
+
+
+@app.get("/api/models")
+def my_models(user: User = Depends(require_user), db: Session = Depends(get_db)) -> dict:
+    """Список подключённых моделей с отметкой, включена ли она у этого пользователя."""
+    us = UserSettings(db, user.id)
+    off = {x.strip().lower() for x in str(us.get("disabled_models") or "").split(",") if x.strip()}
+    items = [{"name": p.name, "enabled": p.name.lower() not in off, "tasks": list(p.tasks)} for p in router.providers]
+    return {"models": items, "combine": bool(us.get("ai_combine")), "all_off": bool(items) and not any(i["enabled"] for i in items)}
 
 
 @app.get("/api/background")
@@ -1993,6 +2303,7 @@ async def see(body: SeeBody, user: User = Depends(require_user), db: Session = D
         raise HTTPException(422, "Нужно изображение")
     if not UserSettings(db, user.id).get("camera_enabled"):
         raise HTTPException(403, {"code": "camera_disabled", "message": "Камера отключена в настройках."})
+    _apply_models(db, user)
     messages = [
         {"role": "system", "content": "Ты — Woody. Опиши по-русски, что видишь на кадре, живо и коротко (1–2 предложения)."},
         {"role": "user", "content": [{"type": "text", "text": body.question}, {"type": "image_url", "image_url": {"url": body.image}}]},

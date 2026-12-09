@@ -10,7 +10,7 @@ const History = (() => {
     if (!chats.length) { box.innerHTML = '<p class="side-empty">Пока пусто — напиши Woody.</p>'; return; }
     for (const c of chats) {
       const row = document.createElement("div"); row.className = "side-row" + (c.id === Chat.chatId ? " active" : "");
-      const b = document.createElement("button"); b.type = "button"; b.className = "side-item"; b.textContent = c.title; b.onclick = () => hooks.openChat && hooks.openChat(c.id);
+      const b = document.createElement("button"); b.type = "button"; b.className = "side-item"; b.textContent = (c.shared ? "👥 " : "") + c.title; b.onclick = () => hooks.openChat && hooks.openChat(c.id, c.shared);
       const d = document.createElement("button"); d.type = "button"; d.className = "side-x"; d.setAttribute("aria-label", "Удалить чат"); d.innerHTML = X;
       d.onclick = async (e) => { e.stopPropagation(); if (hooks.confirmDelete && !(await hooks.confirmDelete("Удалить этот чат?"))) return; try { await api(`/chats/${c.id}`, { method: "DELETE" }); if (c.id === Chat.chatId) Chat.newChat(); refresh(); } catch (_) { /* — */ } };
       row.append(b, d); box.append(row);
@@ -62,13 +62,13 @@ const Groups = (() => {
     if (!list.length) { box.innerHTML = '<p class="side-empty">Создай группу — как в WhatsApp. Woody будет внутри сразу.</p>'; return; }
     for (const g of list) {
       const b = document.createElement("button"); b.type = "button"; b.className = "side-row side-item grp" + (cur && cur.id === g.id ? " active" : "");
-      const av = document.createElement("span"); av.className = "mini-av sm"; av.innerHTML = Avatars.woody();
+      const av = document.createElement("span"); av.className = "mini-av sm"; av.innerHTML = g.kind === "dm" ? Avatars.user(g.name, null) : Avatars.woody();
       const col = document.createElement("span"); col.className = "grp-meta";
       const title = document.createElement("b"); title.textContent = g.name;
       const prev = document.createElement("small"); prev.textContent = g.last_text || "Нет сообщений";
       col.append(title, prev);
       const meta = document.createElement("span"); meta.className = "grp-side";
-      if (g.members) { const c = document.createElement("em"); c.textContent = g.members + " уч."; meta.append(c); }
+      if (g.members && g.kind !== "dm") { const c = document.createElement("em"); c.textContent = g.members + " уч."; meta.append(c); }
       if (g.unread_count) { const badge = document.createElement("span"); badge.className = "unread-badge"; badge.textContent = g.unread_count > 99 ? "99+" : String(g.unread_count); meta.append(badge); }
       b.append(av, col, meta);
       b.onclick = () => open(g.id); box.append(b);
@@ -113,8 +113,12 @@ const Groups = (() => {
     members = {}; for (const u of info.members) members[u.id] = u;
     const count = 1 + (info.members ? info.members.length : 0);
     $("grp-name").textContent = info.name;
+    const dm = info.kind === "dm";
+    $("grp-add").classList.toggle("hidden", dm);
+    $("grp-input").placeholder = dm ? "Личное сообщение…" : "Написать в группу…";
+    $("grp-note").textContent = dm ? "Личная переписка. Напиши «Woody, …» — и Woody ответит вам обоим." : "Woody есть в каждой группе и отвечает всем одинаково.";
     const sub = document.getElementById("grp-sub");
-    if (sub) sub.textContent = count + " участник" + (count === 1 ? "" : count < 5 ? "а" : "ов");
+    if (sub) sub.textContent = dm ? "личные сообщения" : count + " участник" + (count === 1 ? "" : count < 5 ? "а" : "ов");
     const faces = ['<span class="st">' + Avatars.woody() + "</span>", ...info.members.slice(0, 4).map((u) => '<span class="st">' + Avatars.user(u.name, u.picture) + "</span>")];
     $("grp-avatars").innerHTML = faces.join("");
     $("grp-members").innerHTML = '<span class="chip">' + Avatars.woody() + "<b>Woody</b> <small>· бот</small></span>" +
@@ -125,7 +129,7 @@ const Groups = (() => {
     if (window.enableWoodyPush) window.enableWoodyPush();
     clearInterval(timer); seen = new Set(); lastId = 0; log.innerHTML = "";
     try {
-      const info = await api(`/groups/${id}`); cur = { id, name: info.name }; me = info.me; renderHeader(info);
+      const info = await api(`/groups/${id}`); cur = { id, name: info.name, kind: info.kind }; me = info.me; renderHeader(info);
       for (const m of await api(`/groups/${id}/messages`)) addMsg(m);
     } catch (e) { console.error("[Woody group]", e); return; }
     renderList(); if (hooks.show) hooks.show(); bottom(false); refresh();
@@ -161,12 +165,20 @@ const Groups = (() => {
   async function addMember() {
     if (!cur) return;
     await ask({ title: "Имя человека в Woody", placeholder: "Начни вводить имя — появятся пользователи", ok: "Добавить участника", maxlength: 50, suggest: true,
-      submit: async (v) => { const r = await api(`/groups/${cur.id}/members`, { method: "POST", body: JSON.stringify({ name: v }) }); renderHeader({ name: cur.name, members: r.members }); } });
+      submit: async (v) => { const r = await api(`/groups/${cur.id}/members`, { method: "POST", body: JSON.stringify({ name: v }) }); renderHeader({ name: cur.name, kind: cur.kind, members: r.members }); } });
   }
   async function leave() { if (!cur) return; try { await api(`/groups/${cur.id}`, { method: "DELETE" }); } catch (_) { /* — */ } close(); await refresh(); }
 
+  async function openDM() {
+    let made = null;
+    await ask({ title: "Написать человеку", placeholder: "Начни вводить имя — появятся пользователи", ok: "Открыть чат", maxlength: 50, suggest: true,
+      submit: async (v) => { made = await api("/dm", { method: "POST", body: JSON.stringify({ name: v }) }); } });
+    if (made) { await refresh(); open(made.id); }
+  }
+
   // ---------- кнопки
   $("grp-new").onclick = create;
+  $("grp-dm").onclick = openDM;
   $("grp-add").onclick = addMember;
   $("grp-back").onclick = () => { close(); if (hooks.back) hooks.back(); };
   $("grp-leave").onclick = async () => { if (hooks.confirmDelete && !(await hooks.confirmDelete("Выйти из группы?"))) return; await leave(); if (hooks.back) hooks.back(); };
@@ -175,5 +187,5 @@ const Groups = (() => {
   ta.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); $("grp-form").requestSubmit(); } };
   $("grp-form").onsubmit = (e) => { e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.value = ""; ta.style.height = "auto"; sb.disabled = true; send(t); };
 
-  return { init(h) { hooks = h; }, refresh, open, close, reset() { close(); list = []; renderList(); } };
+  return { init(h) { hooks = h; }, refresh, open, close, openDM, reset() { close(); list = []; renderList(); } };
 })();

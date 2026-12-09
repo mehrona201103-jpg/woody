@@ -79,8 +79,8 @@
         <button id="nav-chat" class="nav-item active"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
         <button id="nav-voice" class="nav-item"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/></svg>Голосовой режим</button>
         <button id="nav-tasks" class="nav-item"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>Задачи и напоминания</button>
-        <button id="nav-code" class="nav-item nav-code"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Woody Code<span class="nav-tag">Ultra</span></button>
-        <div class="side-sec"><span>Группы</span><b id="group-unread" class="unread-badge hidden"></b><button id="grp-new" class="mini-plus" aria-label="Создать группу"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+        <button id="nav-code" class="nav-item nav-code"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Woody Code<span class="nav-tag">Pro+</span></button>
+        <div class="side-sec"><span>Группы и личные</span><b id="group-unread" class="unread-badge hidden"></b><button id="grp-dm" class="mini-plus" aria-label="Написать человеку" title="Личное сообщение"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button><button id="grp-new" class="mini-plus" aria-label="Создать группу"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
         <div id="group-list" class="side-list"></div>
         <div class="side-sec"><span>История чатов</span></div>
         <div id="chat-list" class="side-list"></div>
@@ -97,6 +97,7 @@
       <header class="topbar">
         <button id="btn-menu" class="icon-btn" aria-label="Меню"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg></button>
         <div class="title">Woody <small id="top-status"></small></div>
+        <button id="btn-invite" class="icon-btn hidden" aria-label="Пригласить друга в этот чат с Woody" title="Пригласить в чат с Woody"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/></svg></button>
         <button id="btn-to-voice" class="icon-btn accent" aria-label="Голосовой режим"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/></svg></button>
       </header>
       <div id="banner" class="banner hidden" role="alert"><span id="banner-text">Не удалось подключиться к Woody.</span><button id="banner-retry" class="btn3d mini">Повторить</button></div>
@@ -141,7 +142,7 @@
           <textarea id="grp-input" rows="1" placeholder="Написать в группу…" maxlength="2000" enterkeyhint="send"></textarea>
           <button id="grp-send" type="submit" class="round send" aria-label="Отправить" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
         </form>
-        <p class="fine">Woody есть в каждой группе и отвечает всем одинаково.</p>
+        <p id="grp-note" class="fine">Woody есть в каждой группе и отвечает всем одинаково.</p>
       </footer>
     </main>
 
@@ -310,21 +311,45 @@
     </div>
   </div>
 
-  <!-- ============ WOODY CODE: отдельная страница ============ -->
-  <section id="code-page" class="code-page" aria-label="Woody Code">
-    <header class="cp-top">
-      <span class="cp-brand"><i></i>woody code <small>ultra</small></span>
-      <button id="cp-exit" type="button" class="cp-exit">Выход из Woody Code</button>
+  <!-- ============ WOODY CODE: рабочее пространство разработчика ============ -->
+  <section id="code-page" class="cx-page" aria-label="Woody Code">
+    <header class="cx-top">
+      <button id="cx-files-btn" type="button" class="cx-ibtn cx-only-m" aria-label="Файлы проекта"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      <div class="cx-brand"><span class="cx-logo">&gt;_</span><b>Woody Code</b><span id="cx-plan" class="cx-badge">PRO</span></div>
+      <span id="cx-proj" class="cx-proj"></span>
+      <div class="cx-grow"></div>
+      <div id="cx-runs" class="cx-runs"></div>
+      <button id="cp-exit" type="button" class="cx-btn">Выйти</button>
     </header>
-    <div class="cp-hero"><div id="cp-face" class="face-slot lg"></div></div>
-    <div id="cp-term" class="cp-term" aria-live="polite"></div>
-    <form id="cp-form" class="cp-input" autocomplete="off">
-      <span class="cp-prompt"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
-      <textarea id="cp-ta" rows="1" maxlength="4000" placeholder="Опиши, какой код написать…" enterkeyhint="send"></textarea>
-      <button id="cp-run" type="submit" disabled aria-label="Запустить"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
-    </form>
+    <div class="cx-body">
+      <aside id="cx-side" class="cx-side">
+        <div class="cx-side-h"><span>Файлы</span><button id="cx-side-x" type="button" class="cx-ibtn cx-only-m" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div id="cx-tree" class="cx-tree"><p class="cx-muted">Проекта пока нет. Опиши, что создать.</p></div>
+        <div class="cx-side-f">
+          <button id="cx-dl" type="button" class="cx-btn" disabled>Скачать ZIP</button>
+          <button id="cx-new" type="button" class="cx-btn ghost">Новый проект</button>
+        </div>
+      </aside>
+      <main class="cx-main">
+        <div id="cp-term" class="cx-term" aria-live="polite"></div>
+        <div class="cx-dock">
+          <div id="cx-chips" class="cx-chips"></div>
+          <form id="cp-form" class="cx-input" autocomplete="off">
+            <span class="cx-prompt">&#10095;</span>
+            <textarea id="cp-ta" rows="1" maxlength="4000" placeholder="Опиши задачу или команду: «сделай сайт-визитку и запусти», /run, /deploy…" enterkeyhint="send"></textarea>
+            <button id="cp-run" type="submit" disabled aria-label="Отправить"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+          </form>
+          <label class="cx-auto"><input id="cx-autorun" type="checkbox"><i></i><span>запускать после создания</span></label>
+        </div>
+      </main>
+      <aside id="cx-viewer" class="cx-viewer hidden">
+        <div class="cx-viewer-h"><b id="cx-vname"></b><span class="cx-grow"></span><button id="cx-vcopy" type="button" class="cx-btn ghost">Копировать</button><button id="cx-vclose" type="button" class="cx-ibtn" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <pre id="cx-vcode" class="cx-code"></pre>
+      </aside>
+    </div>
   </section>
 
+<div id="bc-host" class="bc-host" aria-live="polite"></div>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box"><p id="modal-text"></p><div class="modal-actions" id="modal-actions"></div></div>
   </div>
@@ -387,6 +412,7 @@
   <script src="/js/device.js"></script>
   <script src="/js/anim.js"></script>
   <script src="/js/chat.js"></script>
+  <script src="/js/broadcast.js"></script>
   <script src="/js/photos.js"></script>
   <script src="/js/history.js"></script>
   <script src="/js/transfer.js"></script>

@@ -4,7 +4,7 @@ const Chat = (() => {
   const $ = (id) => document.getElementById(id);
   const log = $("chat"), scroller = $("chat-scroll"), empty = $("empty");
   const topStatus = $("top-status"), voiceStatus = $("status-label");
-  let busy = false, controller = null, onBusy = null, chatId = null, onChanged = null;
+  let busy = false, controller = null, onBusy = null, chatId = null, onChanged = null, syncTimer = 0, shared = false;
   const IC = {
     speak: '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
     stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>',
@@ -127,7 +127,7 @@ const Chat = (() => {
         const data = await Api.request(voice ? "/voice" : "/chat", { method: "POST", body: JSON.stringify(payload), signal: controller.signal });
         if (dots) dots.remove();
         const newChat = !chatId && data.chat_id;
-        if (data.chat_id) chatId = data.chat_id;
+        if (data.chat_id) { chatId = data.chat_id; syncInvite(); }
         if (data.ids && data.ids.USER) userRow.dataset.id = data.ids.USER;
         if (data.error === "limit_exceeded") {
           if (dots) dots.remove();
@@ -184,18 +184,56 @@ const Chat = (() => {
   function abort() { if (controller) controller.abort(); }
 
   function clear() { log.innerHTML = ""; empty.classList.remove("gone"); }
-  function newChat() { if (busy) abort(); chatId = null; clear(); }
-  async function open(id) {
+  function newChat() { if (busy) abort(); chatId = null; shared = false; stopSync(); clear(); syncInvite(); }
+  function rowFromServer(r, animate = false) {
+    const row = add(r.role === "USER" ? "user" : "woody", r.text, false, null, animate, r.id);
+    if (r.author && !r.mine) {   // сообщение другого участника общего чата
+      row.classList.add("other");
+      const who = document.createElement("div"); who.className = "who"; who.textContent = r.author;
+      const bub = row.querySelector(".bub"); bub.prepend(who);
+      const ed = bub.querySelector(".act.edit"); if (ed) ed.remove();
+    }
+    return row;
+  }
+  const maxId = () => { let m = 0; log.querySelectorAll(".msg[data-id]").forEach((r) => { m = Math.max(m, +r.dataset.id || 0); }); return m; };
+  function stopSync() { clearInterval(syncTimer); syncTimer = 0; }
+  function startSync() {
+    stopSync();
+    syncTimer = setInterval(async () => {
+      if (!chatId || busy || document.hidden) return;
+      const cid = chatId;
+      try {
+        const fresh = await Api.request(`/chats/${cid}/messages?after=${maxId()}`);
+        if (cid !== chatId || busy) return;
+        let got = false;
+        for (const r of fresh) { if (log.querySelector(`.msg[data-id="${r.id}"]`)) continue; rowFromServer(r, true); got = true; }
+        if (got) { toBottom(); if (document.hidden && navigator.vibrate) navigator.vibrate(60); }
+      } catch (_) { /* связь пропала — в следующий раз */ }
+    }, 3000);
+  }
+  function syncInvite() { const b = $("btn-invite"); if (b) b.classList.toggle("hidden", !chatId); }
+  async function invite() {
+    if (!chatId) return;
+    try {
+      const r = await Api.request(`/chats/${chatId}/invite`, { method: "POST" });
+      shared = true; startSync();
+      if (navigator.share) { try { await navigator.share({ title: "Чат с Woody", text: "Заходи в мой чат с Woody:", url: r.url }); return; } catch (_) { /* отмена */ } }
+      await Rich.copyText(r.url);
+      add("woody", "Ссылка-приглашение скопирована. Отправь её другу: он откроет её, войдёт в Woody и окажется в этом же чате — вы оба сможете писать Woody.\n\n" + r.url);
+    } catch (e) { add("woody", e.userMessage || "Не удалось создать приглашение.", true); }
+  }
+  async function open(id, isShared = false) {
     if (busy) abort();
-    chatId = id; clear();
+    stopSync(); chatId = id; shared = !!isShared; clear(); syncInvite();
     try {
       const rows = await Api.request(`/chats/${id}/messages`);
-      for (const r of rows) add(r.role === "USER" ? "user" : "woody", r.text, false, null, false, r.id);
+      for (const r of rows) rowFromServer(r, false);
       toBottom(false);
+      if (rows.some((r) => r.author && !r.mine) || shared) startSync();
     } catch (e) { console.error("[Woody chat open]", e); add("woody", "Не удалось открыть этот чат.", true); }
   }
 
-  return { send, sendFile, abort, add, setStatus, clear, newChat, open, toBottom,
+  return { send, sendFile, abort, add, setStatus, clear, newChat, open, toBottom, invite, syncInvite,
            set onBusy(fn) { onBusy = fn; }, set onChanged(fn) { onChanged = fn; },
            get busy() { return busy; }, get chatId() { return chatId; } };
 })();

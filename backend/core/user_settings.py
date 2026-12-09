@@ -18,6 +18,8 @@ DEFAULTS: dict[str, bool | str] = {
     "voice_engine": "browser",  # browser — голос браузера (временно), natural — живой голос провайдера
     "voice_name": "coral",
     "currency": "TJS",
+    "disabled_models": "",  # имена ИИ-моделей через запятую, которые пользователь выключил
+    "ai_combine": False,    # если включено несколько моделей — собирать один лучший ответ из всех
 }
 CHOICES: dict[str, tuple[str, ...]] = {
     "voice_engine": ("natural", "browser"),

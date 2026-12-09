@@ -98,8 +98,23 @@ class MemoryService:
             self.session.commit()
             self.last_ids[role] = row.id
 
+    def shared_members(self, chat_id: int | None) -> dict[int, str] | None:
+        """Если чат общий (в нём несколько людей) — {user_id: имя}, иначе None."""
+        if chat_id is None:
+            return None
+        from backend.database.models import ChatSession, ChatShare, User
+        ids = list(self.session.scalars(select(ChatShare.user_id).where(ChatShare.chat_id == chat_id)))
+        if not ids:
+            return None
+        chat = self.session.get(ChatSession, chat_id)
+        if chat is not None:
+            ids.append(chat.user_id)
+        return {u.id: u.name for u in self.session.scalars(select(User).where(User.id.in_(ids)))}
+
     def recent_messages(self, user_id: int, limit: int = 10, include_voice: bool = True) -> list[Conversation]:
-        query = select(Conversation).where(Conversation.user_id == user_id)
+        query = select(Conversation)
+        if self.chat_id is None or self.shared_members(self.chat_id) is None:
+            query = query.where(Conversation.user_id == user_id)
         if self.chat_id is not None:
             query = query.where(Conversation.chat_id == self.chat_id)
         if not include_voice:  # голосовые разговоры Woody «держит в себе» — в чате их нет

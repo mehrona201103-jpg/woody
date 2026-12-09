@@ -54,6 +54,7 @@ def _added_columns() -> list[tuple[str, str, str]]:
         ("payment_requests", "currency", "VARCHAR(8) DEFAULT 'TJS'"),
         ("payment_requests", "method", "VARCHAR(20) DEFAULT 'manual'"),
         ("payment_requests", "external_id", "VARCHAR(100)"),
+        ("groups", "kind", "VARCHAR(10) DEFAULT 'group'"),
     ]
 
 

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from backend.core import codegen
+from backend.core import codegen, runner, railway
 
 logger = logging.getLogger("woody.agent")
 
@@ -38,6 +38,9 @@ BUILD_SYSTEM = (
     "Краткое введение (1-2 строки).\n"
     "=== file: путь/к/файлу ===\n```язык\nполный код файла\n```\n(так для каждого файла)\n"
     "Затем 'Запуск:' с командами. Пути относительные, без корневой папки. "
+    "ОБЯЗАТЕЛЬНО: веб-приложение/сервер слушает 0.0.0.0 и порт из переменной окружения PORT (по умолчанию 8000), "
+    "в HTML/JS используй только ОТНОСИТЕЛЬНЫЕ пути к файлам и API (без ведущего «/»), все зависимости — в requirements.txt / package.json, "
+    "запускается одной командой. "
     "Если проект уже существует — выведи только изменённые/новые файлы ЦЕЛИКОМ."
 )
 
@@ -193,9 +196,150 @@ CHAT_SYSTEM = (
 )
 
 
+
+_RUN_RE = re.compile(r"(?i)(запусти|запускай|запуск|стартани|подними|открой\s+(?:его|проект|сайт|приложение)|покажи\s+(?:как|что)\s+получилось|перезапусти|run\b|start\b)")
+_WANT_RUN_RE = re.compile(r"(?i)(запусти|запускай|стартани|подними|перезапусти|и\s+покажи\s+результат|\blaunch\b|\brun\s+it\b)")
+_STOP_RE = re.compile(r"(?i)^\s*(останови|стоп|выключи|заверши|убей|stop|kill)\b")
+_LOGS_RE = re.compile(r"(?i)^\s*(логи|лог\b|покажи\s+логи|что\s+в\s+логах|logs?)\b")
+_DEPLOY_RE = re.compile(r"(?i)(задеплой|деплой|deploy|выложи\s+в\s+(сеть|интернет)|опубликуй\s+(в\s+сеть|онлайн)|railway)")
+_TEST_RE = re.compile(r"(?i)^\s*(/test|протестируй|запусти\s+тесты|прогони\s+тесты)\b")
+
+
+def _intent(request: str) -> str | None:
+    r = (request or "").strip()
+    if r.startswith("/sh ") or r.startswith("!"):
+        return "sh"
+    if _TEST_RE.search(r):
+        return "test"
+    if _STOP_RE.search(r) and len(r) < 60:
+        return "stop"
+    if _LOGS_RE.search(r) and len(r) < 60:
+        return "logs"
+    if _DEPLOY_RE.search(r):
+        return "deploy"
+    return None
+
+
+def _need_perm(job: Job, result_extra: dict | None = None) -> dict:
+    job.step("Для запуска нужно твоё разрешение на терминал.", "warn")
+    return {"need_permission": "terminal", **(result_extra or {})}
+
+
+async def _launch(router, job: Job, project: str, files: dict[str, str], opts: dict, workspace: dict) -> dict | None:
+    """Запускает проект; при ошибке запуска читает логи, чинит код и пробует снова (до 3 раз). Возвращает public-описание запуска."""
+    plan = opts.get("plan") or "free"
+    last_err = ""
+    for attempt in range(3):
+        if attempt == 0 and opts.get("perm_cb"):
+            opts["perm_cb"]()  # расходует «разрешить один раз»
+        res = await runner.start(job.user_id, plan, project, files, job.step)
+        if res.get("ok"):
+            run = res["run"]
+            workspace["run_id"] = run["id"]
+            job.step(f"Работает на порту {run['port']}", "ok")
+            return run
+        last_err = res.get("error") or "ошибка запуска"
+        logs = res.get("logs") or ""
+        job.step(f"Запуск не удался: {last_err}", "warn")
+        if logs:
+            job.step("Лог: " + logs.strip().splitlines()[-1][:160], "warn")
+        if res.get("disabled") or res.get("unsafe") or attempt == 2 or not logs:
+            break
+        job.step(f"Читаю лог и чиню (попытка {attempt + 1})…", "step")
+        try:
+            fix_txt, _ = await router.complete(
+                [{"role": "system", "content": FIX_SYSTEM + " Программа должна слушать порт из переменной PORT на 0.0.0.0 и использовать относительные пути."},
+                 {"role": "user", "content": f"ОШИБКА ЗАПУСКА: {last_err}\n\nЛОГ:\n{logs[-3500:]}\n\nФАЙЛЫ:\n{_ctx(files)}"}], **OPTS)
+            fixed = codegen.parse_files(fix_txt)
+            if not fixed:
+                break
+            files.update(dict(fixed))
+            job.step("Исправил: " + ", ".join(p for p, _ in fixed)[:120], "ok")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("run-fix failed: %s", exc)
+            break
+    workspace["run_error"] = last_err
+    return None
+
+
+async def _control(router, job: Job, intent: str, request: str, workspace: dict, opts: dict) -> dict:
+    """Команды без генерации кода: запуск, остановка, логи, деплой, терминал."""
+    files = workspace.get("files") or {}
+    project = workspace.get("name") or "project"
+    plan = opts.get("plan") or "free"
+    if intent == "stop":
+        n = runner.stop_user(job.user_id)
+        workspace.pop("run_id", None)
+        job.step("Остановлено" if n else "Ничего не запущено", "ok")
+        return {"reply": "Остановил проект." if n else "Сейчас ничего не запущено.", "chat": True, "files": [], "stopped": True}
+    if intent == "logs":
+        run = runner.get(workspace.get("run_id") or "")
+        txt = runner.tail(run, 60) if run else ""
+        job.step("Готово", "ok")
+        return {"reply": ("```\n" + txt + "\n```") if txt else "Логов пока нет: проект не запускался.", "chat": True, "files": []}
+    if not files:
+        job.step("Нет проекта", "warn")
+        return {"reply": "Пока нечего запускать — сначала опиши, что создать.", "chat": True, "files": []}
+    if intent in ("run", "sh", "test") and not opts.get("terminal_ok"):
+        return {"reply": "Мне нужно твоё разрешение на управление терминалом.", "chat": True, "files": [], **_need_perm(job)}
+    if intent == "run":
+        job.step("Запускаю проект…", "plan")
+        run = await _launch(router, job, project, files, opts, workspace)
+        if run:
+            return {"reply": f"Запустил **{project}**. Открой по ссылке ниже. Если что-то не нравится — скажи, поправлю и перезапущу.", "chat": True, "files": [], "run": run}
+        return {"reply": "Не получилось запустить: " + (workspace.get("run_error") or "ошибка") + ". Можешь попросить меня исправить.", "chat": True, "files": [], "run_failed": True}
+    if intent in ("sh", "test"):
+        if opts.get("perm_cb"):
+            opts["perm_cb"]()
+        if intent == "test":
+            cmd = "npm test --silent" if "package.json" in files else ".venv/bin/python -m pytest -q 2>&1 || python3 -m pytest -q"
+        else:
+            cmd = request.strip()[4:] if request.strip().startswith("/sh ") else request.strip()[1:]
+        runner.write_files(job.user_id, project, files)
+        job.step("$ " + cmd[:100], "step")
+        res = await runner.exec_cmd(job.user_id, plan, cmd, 90)
+        job.step("Готово" if res["ok"] else "Команда завершилась с ошибкой", "ok" if res["ok"] else "warn")
+        return {"reply": "```\n" + res["output"] + "\n```", "chat": True, "files": []}
+    if intent == "deploy":
+        if plan != "ultra":
+            return {"reply": "Выкладывать в сеть через Railway можно на тарифе **Ultra**. На Pro проект запускается локально — напиши «запусти».", "chat": True, "files": [], "need_plan": "ultra"}
+        token = (opts.get("railway_token") or "").strip() or railway.owner_token()
+        if not token:
+            return {"reply": "Нужен токен Railway: введи свой командой `/token <токен>` или попроси владельца Woody подключить RAILWAY_API_TOKEN.", "chat": True, "files": [], "need_token": True}
+        job.step("Деплой в Railway…", "plan")
+        try:
+            out = await railway.deploy(token, project, files, workspace.get("railway"), job.step)
+        except railway.RailwayError as exc:
+            job.step("Railway: " + str(exc), "err")
+            return {"reply": "Деплой не удался: " + str(exc), "chat": True, "files": []}
+        workspace["railway"] = out["saved"]
+        job.step("Выложено", "ok")
+        link = out.get("url")
+        return {"reply": ("Готово, проект выложен в сеть" + (f": {link}" if link else ". Домен ещё создаётся — загляни в Railway.") +
+                          " Первая сборка идёт 1–3 минуты — пока ссылка может не открываться."),
+                "chat": True, "files": [], "deploy": {"url": link, "logs": out.get("logs_url")}}
+    return {"reply": "Не понял команду.", "chat": True, "files": []}
+
+
 async def run_agent(router, job: Job, request: str, workspace: dict, export_dir: Path, new_project: bool,
-                    count_cb: Callable[[], None] | None = None) -> None:
+                    count_cb: Callable[[], None] | None = None, opts: dict | None = None) -> None:
+    opts = opts or {}
     try:
+        action = opts.get("action")
+        intent = action if action in ("run", "stop", "logs", "deploy", "sh", "test") else _intent(request)
+        gen_words = bool(_GEN_RE.search(request or "")) and not request.strip().startswith(("/sh", "!"))
+        if intent and (action or not gen_words or intent in ("stop", "logs", "sh", "test")):
+            result = await _control(router, job, intent, request, workspace, opts)
+            job.result = {"project": workspace.get("name") or "project", **result}
+            if count_cb and intent in ("run", "deploy"):
+                count_cb()
+            return
+        if not action and not gen_words and _RUN_RE.search(request or "") and workspace.get("files") and len(request) < 80 and not new_project:
+            result = await _control(router, job, "run", request, workspace, opts)
+            job.result = {"project": workspace.get("name") or "project", **result}
+            return
+        want_run = bool(opts.get("run")) or bool(_WANT_RUN_RE.search(request or "")) or bool(workspace.get("run_id") and (runner.get(workspace["run_id"]) or None) and runner.get(workspace["run_id"]).alive())
+        want_deploy = bool(_DEPLOY_RE.search(request or "")) and (opts.get("plan") == "ultra")
         existing: dict[str, str] = {} if new_project else dict(workspace.get("files") or {})
         names = [p.name for p in router.candidates("conversation")]
         if not names:
@@ -293,6 +437,28 @@ async def run_agent(router, job: Job, request: str, workspace: dict, export_dir:
             files["README.md"] = f"# {project}\n\n{plan.get('summary') or request}\n\n## Запуск\n\n" + (f"```\n{run_line}\n```\n" if run_line else "Запусти `start.bat` (Windows) или `./start.sh` (Linux/macOS).\n")
         files.update(launchers(project, files, plan.get("run") or ""))
 
+        # 5b) запуск локально (+ самоисправление по логам)
+        run_info, need_perm, deploy_info = None, False, None
+        if want_run:
+            if not opts.get("terminal_ok"):
+                need_perm = True
+                _need_perm(job)
+            else:
+                job.step("Запускаю проект…", "plan")
+                run_info = await _launch(router, job, project, files, opts, workspace)
+        if want_deploy:
+            token = (opts.get("railway_token") or "").strip() or railway.owner_token()
+            if not token:
+                job.step("Для деплоя нужен токен Railway (/token).", "warn")
+            else:
+                try:
+                    out = await railway.deploy(token, project, files, workspace.get("railway"), job.step)
+                    workspace["railway"] = out["saved"]
+                    deploy_info = {"url": out.get("url"), "logs": out.get("logs_url")}
+                    job.step("Выложено в Railway", "ok")
+                except railway.RailwayError as exc:
+                    job.step("Railway: " + str(exc), "err")
+
         # 6) упаковка
         job.step("Упаковываю проект…")
         flist = list(files.items())
@@ -300,7 +466,9 @@ async def run_agent(router, job: Job, request: str, workspace: dict, export_dir:
         workspace["files"] = files
         workspace["name"] = project
         text = codegen.summary(final_txt) or "Готово."
-        job.result = {"reply": text, "file": info, "files": info["files"], "edited": edit, "models": [n for n, _, _ in parsed]}
+        job.result = {"reply": text, "file": info, "files": info["files"], "edited": edit, "models": [n for n, _, _ in parsed], "project": project,
+                      "run": run_info, "need_permission": "terminal" if need_perm else None, "deploy": deploy_info,
+                      "run_failed": bool(want_run and not need_perm and not run_info), "tree": sorted(files)}
         if count_cb: count_cb()
         job.step("Готово", "ok")
     except Exception as exc:  # noqa: BLE001

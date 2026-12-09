@@ -1,6 +1,7 @@
 """Единый AI Router: Woody не привязан к одному AI-провайдеру."""
 from __future__ import annotations
 
+import contextvars
 import logging
 import re
 from abc import ABC, abstractmethod
@@ -12,6 +13,20 @@ from backend.config import ProviderConfig
 logger = logging.getLogger("woody.ai")
 
 TASKS = ("conversation", "vision", "coding", "translation")
+
+
+# Модели, которые пользователь отключил в настройках. Задаётся на время одного запроса (ContextVar не смешивает людей).
+_DISABLED: contextvars.ContextVar[frozenset] = contextvars.ContextVar("woody_disabled_models", default=frozenset())
+_COMBINE: contextvars.ContextVar[bool] = contextvars.ContextVar("woody_combine_models", default=False)
+
+
+def set_user_models(disabled: list[str] | set[str] | frozenset, combine: bool = False) -> None:
+    _DISABLED.set(frozenset(str(x).strip().lower() for x in disabled if str(x).strip()))
+    _COMBINE.set(bool(combine))
+
+
+def disabled_models() -> frozenset:
+    return _DISABLED.get()
 
 
 usage_sink = None  # callable(provider, paid, prompt_tokens, completion_tokens) — задаётся в main.py
@@ -27,6 +42,7 @@ class AIUnavailable(Exception):
     """Ни один провайдер не смог ответить."""
 
     quota: bool = False  # True, если причина — закончился лимит/деньги на ключе
+    disabled: bool = False  # True, если пользователь сам выключил все ИИ-модели
 
 
 class AIProvider(ABC):
@@ -140,7 +156,8 @@ class AIRouter:
             if m.get("role") == "user":
                 last = str(m.get("content") or "")[:1200]
                 break
-        raw = f"{task}|{last}".encode("utf-8", "ignore")
+        active = ",".join(sorted(p.name for p in self.candidates(task)))
+        raw = f"{task}|{active}|{last}".encode("utf-8", "ignore")
         return hashlib.sha256(raw).hexdigest()[:40]
 
     def _is_paid(self, p: AIProvider) -> bool:
@@ -157,13 +174,24 @@ class AIRouter:
         return cls([OpenAICompatibleProvider(c) for c in configs])
 
     def candidates(self, task: str) -> list[AIProvider]:
-        specific = [p for p in self.providers if task in p.tasks]
+        off = _DISABLED.get()
+        pool = [p for p in self.providers if p.name.lower() not in off] if off else list(self.providers)
+        specific = [p for p in pool if task in p.tasks]
         if specific:
             return specific
         # Vision-capable модели часто ошибочно не помечены TASKS=vision в .env.
         # Пробуем настроенные провайдеры как резерв: несовместимая модель вернёт
         # обычную ошибку API, после чего маршрутизатор продолжит следующий вариант.
-        return list(self.providers)
+        return pool
+
+    def _all_off(self) -> bool:
+        return bool(self.providers) and not [p for p in self.providers if p.name.lower() not in _DISABLED.get()]
+
+    def _unavailable(self, errors: list[str], statuses: list, task: str) -> AIUnavailable:
+        err = AIUnavailable("; ".join(errors) or f"Нет настроенных провайдеров для задачи '{task}'")
+        err.quota = bool(statuses) and all(st in (402, 429) for st in statuses)
+        err.disabled = self._all_off()
+        return err
 
     async def complete_message(self, messages: list[dict], tools: list[dict] | None = None, task: str = "conversation", **opts) -> tuple[dict, str]:
         """Как complete(), но возвращает сообщение целиком (с tool_calls). OpenAI-ключи пробуем первыми."""
@@ -179,9 +207,7 @@ class AIRouter:
                 logger.warning("Провайдер недоступен (tools): %s", exc)
                 errors.append(str(exc))
                 statuses.append(exc.status)
-        err = AIUnavailable("; ".join(errors) or f"Нет настроенных провайдеров для задачи '{task}'")
-        err.quota = bool(statuses) and all(st in (402, 429) for st in statuses)
-        raise err
+        raise self._unavailable(errors, statuses, task)
 
     async def responses(self, payload: dict) -> tuple[dict, str]:
         """Responses API только на ключах OpenAI. При сбое — AIUnavailable (вызывающий код откатится на chat/completions)."""
@@ -210,6 +236,31 @@ class AIRouter:
         res = await asyncio.gather(*(one(p) for p in self.candidates(task)))
         return [(n, t) for n, t in res if t]
 
+    async def complete_ensemble(self, messages: list[dict[str, str]], task: str = "conversation", **opts) -> tuple[str, str]:
+        """Если у пользователя включено несколько моделей и стоит «объединять» — спрашиваем все и собираем один лучший ответ."""
+        cands = self.candidates(task)
+        if not _COMBINE.get() or len(cands) < 2:
+            return await self.complete(messages, task, **opts)
+        results = await self.complete_all(messages, task, **opts)
+        if not results:
+            return await self.complete(messages, task, no_cache=True, **opts)
+        if len(results) == 1:
+            return results[0][1], results[0][0]
+        question = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "user"), "")[:4000]
+        body = "\n\n".join(f"### Ответ {i + 1}\n{t[:6000]}" for i, (_, t) in enumerate(results))
+        merge = [
+            {"role": "system", "content": (
+                "Ты — главный редактор. Ниже вопрос и несколько ответов от разных ИИ. Собери ОДИН итоговый ответ: оставь то, в чём ответы сходятся, "
+                "исправь ошибки, возьми самое точное и полезное. При противоречии выбери то, что вернее. Сохрани язык, формат и тон ответов. "
+                "Не упоминай, что ответов было несколько, и не пиши про «ответ 1/2».")},
+            {"role": "user", "content": f"ВОПРОС:\n{question}\n\n{body}"},
+        ]
+        try:
+            merged, who = await self.complete(merge, task, no_cache=True, **{**opts, "temperature": 0.2})
+            return merged, "ensemble:" + "+".join(n for n, _ in results)
+        except AIUnavailable:
+            return results[0][1], results[0][0]
+
     async def complete(self, messages: list[dict[str, str]], task: str = "conversation", **opts) -> tuple[str, str]:
         """Возвращает (текст, имя провайдера). Сначала бесплатные/дешёвые, платный OpenAI — только при необходимости.
         Кэширует успешные ответы, чтобы не тратить платные токены повторно."""
@@ -237,9 +288,7 @@ class AIRouter:
                 logger.warning("Провайдер недоступен: %s", exc)
                 errors.append(str(exc))
                 statuses.append(exc.status)
-        err = AIUnavailable("; ".join(errors) or f"Нет настроенных провайдеров для задачи '{task}'")
-        err.quota = bool(statuses) and all(st in (402, 429) for st in statuses)
-        raise err
+        raise self._unavailable(errors, statuses, task)
 
     def status(self) -> list[dict[str, object]]:
         return [{"name": p.name, "tasks": list(p.tasks)} for p in self.providers]

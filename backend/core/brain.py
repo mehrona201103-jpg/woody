@@ -214,12 +214,20 @@ class Brain:
                        "в конце — краткий итог или совет. Без воды.")
         if source == "voice":
             system += "\n\nСейчас голосовой разговор: отвечай одной-двумя короткими живыми фразами, как человек в разговоре."
-        history = [
-            {"role": "user" if m.role == "USER" else "assistant", "content": m.text}
-            for m in self.memory.recent_messages(user.id, 10)
-        ]
-        if not history or history[-1]["content"] != text:
-            history.append({"role": "user", "content": text})
+        people = self.memory.shared_members(chat_id)  # общий чат: несколько людей пишут одному Woody
+        if people:
+            system += (f"\n\nЭто ОБЩИЙ чат, в нём участвуют: {', '.join(people.values())}. Сообщения людей подписаны именами. "
+                       "Отвечай тому, кто спросил, обращайся по имени, помни, что вопросы могут задавать разные люди, и относись ко всем одинаково.")
+        history, last_raw = [], None
+        for m in self.memory.recent_messages(user.id, 12):
+            if m.role == "USER":
+                who = people.get(m.user_id, "Кто-то") if people else None
+                history.append({"role": "user", "content": f"{who}: {m.text}" if who else m.text})
+            else:
+                history.append({"role": "assistant", "content": m.text})
+            last_raw = m.text if m.role == "USER" else None
+        if not history or last_raw != text:
+            history.append({"role": "user", "content": f"{user.name}: {text}" if people else text})
 
         extra: dict[str, Any] = {}
         try:
@@ -239,16 +247,22 @@ class Brain:
                 if jr.tools_used:
                     extra["tools"] = jr.tools_used
             else:
-                reply, provider = await self.router.complete(messages)
+                reply, provider = await self.router.complete_ensemble(messages)
             emotion.apply("helped_user")
             emotion.apply("task_success")
         except AIUnavailable as exc:
             logger.error("AI недоступен: %s", exc)
             # Лимит закончился или сеть пропала — Woody ищет подходящий ответ в своём мозге.
-            fallback = mind.recall(text, 0.45)
+            fallback = mind.recall(text, 0.3 if getattr(exc, "disabled", False) else 0.45)
             if fallback:
                 emotion.decay(0.05)
                 return finish(fallback[0], provider="brain")
+            if getattr(exc, "disabled", False):
+                emotion.decay()
+                save_emotion(self.session, user.id, emotion)
+                msg = (f"{user.name}, ты выключил все ИИ-модели, поэтому я отвечаю только из собственной памяти — а этого я пока не знаю. "
+                       "Включи хотя бы одну модель: Настройки → ИИ-модели.")
+                return self._result(msg, emotion, face="confused", error="ai_disabled", provider="brain")
             emotion.apply("task_failure")
             emotion.decay()
             save_emotion(self.session, user.id, emotion)

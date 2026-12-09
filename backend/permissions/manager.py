@@ -32,8 +32,9 @@ ACTIONS: dict[str, str] = {
     "clipboard": "Работать с буфером обмена",
     "device.info": "Читать состояние устройства (батарея, сеть)",
     "share": "Отправлять приглашения другим устройствам",
+    "terminal": "Woody Code: запускать проекты и команды в терминале",
 }
-DANGEROUS_ACTIONS = {"files.delete"}
+DANGEROUS_ACTIONS = {"files.delete", "terminal"}
 
 
 class PermissionManager:

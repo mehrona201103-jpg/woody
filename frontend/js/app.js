@@ -4,7 +4,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const ICON_MIC = '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>';
   const ICON_STOP = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
-  const DEFAULTS = { memory_enabled: true, camera_enabled: true, microphone_enabled: true, hand_tracking_enabled: true, transfer_enabled: true, voice_replies: true, always_on_camera: true, learn_from_chats: true, voice_engine: "browser", voice_name: "coral" };
+  const DEFAULTS = { disabled_models: "", ai_combine: false, memory_enabled: true, camera_enabled: true, microphone_enabled: true, hand_tracking_enabled: true, transfer_enabled: true, voice_replies: true, always_on_camera: true, learn_from_chats: true, voice_engine: "browser", voice_name: "coral" };
   let settings = { ...DEFAULTS }, user = { name: "", email: "" };
   let mode = "chat", voiceOn = false, micMuted = false, transferBusy = false, lastWave = 0;
   let voiceFinalTimer = 0, pendingVoiceText = "";
@@ -137,7 +137,7 @@
   async function newChat() { if (mode === "voice") await exitVoice(); Groups.close(); Chat.newChat(); Photos.clear(); switchMode("chat"); History.render(); }
   $("nav-chat").onclick = newChat;
   History.init({
-    openChat: async (id) => { if (mode === "voice") await exitVoice(); Groups.close(); await Chat.open(id); switchMode("chat"); History.render(); },
+    openChat: async (id, sh) => { if (mode === "voice") await exitVoice(); Groups.close(); await Chat.open(id, sh); switchMode("chat"); History.render(); },
     confirmDelete: (q) => Permissions.choose(q, [["Да", true, "danger"], ["Отмена", false]]),
   });
   Groups.init({ show: () => switchMode("group"), back: () => switchMode("chat"), confirmDelete: (q) => Permissions.choose(q, [["Да", true, "danger"], ["Отмена", false]]) });
@@ -219,7 +219,7 @@
     try { const d = await api("/plans"); window.__plan = d.current || "free"; window.__planData = d; } catch (_) { window.__plan = window.__plan || "free"; }
     const paid = window.__plan === "pro" || window.__plan === "ultra";
     $("btn-modes").classList.toggle("hidden", !paid);
-    $("nav-code").classList.toggle("locked", window.__plan !== "ultra");
+    $("nav-code").classList.toggle("locked", !paid);
     if (!paid) { $("modes-menu").classList.add("hidden"); localStorage.removeItem("woody_pro_mode"); }
     renderModesMenu();
     if (typeof syncDictationButton === "function") syncDictationButton();
@@ -237,6 +237,8 @@
     Face.applyState(u.state);
     Chat.newChat(); History.refresh(); Groups.refresh();
     Auth.hide(); switchMode("chat"); $("app").classList.add("active");
+    Broadcast.start();
+    joinFromLink();
     Learn.resume();
     // Push lifecycle hooks may be absent when the optional notifications module is not loaded.
     // They must never block a successful account login or app startup.
@@ -244,6 +246,20 @@
     if (typeof Jarvis !== "undefined") Jarvis.start();
     api("/status").then((st) => { if (!st.providers.length) Chat.add("woody", "AI-провайдеры не настроены. Добавь AI_PROVIDER_1_* или OPENROUTER_API_KEY в Variables на сервере — и я смогу отвечать.", true); }).catch(() => {});
   }
+
+  // Ссылка-приглашение вида /?join=TOKEN: запоминаем до входа, потом присоединяем к общему чату с Woody
+  try { const q = new URLSearchParams(location.search).get("join"); if (q) { sessionStorage.setItem("woody_join", q); history.replaceState(null, "", location.pathname); } } catch (_) { /* — */ }
+  async function joinFromLink() {
+    let tok = null; try { tok = sessionStorage.getItem("woody_join"); } catch (_) { /* — */ }
+    if (!tok) return;
+    try { sessionStorage.removeItem("woody_join"); } catch (_) { /* — */ }
+    try {
+      const r = await api("/chats/join", { method: "POST", body: JSON.stringify({ token: tok }) });
+      await History.refresh(); await Chat.open(r.id, true); switchMode("chat"); History.render();
+      Chat.add("woody", "Ты в общем чате «" + r.title + "». Теперь мы с тобой и твоим другом работаем вместе — пишите мне оба.");
+    } catch (e) { Chat.add("woody", e.userMessage || "Не удалось присоединиться по приглашению.", true); }
+  }
+  $("btn-invite").onclick = () => Chat.invite();
 
   async function celebrate(name) {
     const el = $("celebrate"), burst = $("cel-burst");
@@ -274,7 +290,7 @@
 
   async function logout(callApi) {
     voiceOn = false; Live.stop(); Voice.stopConversation(); Voice.stopSpeaking(); stopCamera(); Chat.abort();
-    WoodyCode.close(); WoodyCode.reset(); window.__plan = "free";
+    WoodyCode.close(); WoodyCode.reset(); Broadcast.stop(); window.__plan = "free";
     if (callApi) { try { await api("/auth/logout", { method: "POST" }); } catch (_) { /* — */ } }
     if (typeof stopNotifications === "function") stopNotifications();
     if (typeof Jarvis !== "undefined") Jarvis.stop();
@@ -414,6 +430,37 @@
         body.append(h("div", { className: "row" }, h("span", { textContent: p.label }), sel));
       }
 
+      };
+      const pModels = () => {
+      // --- ИИ-модели: включить / выключить каждую
+      body.append(section("ИИ-модели"));
+      body.append(note("Включай и выключай модели как хочешь. Работают только включённые. Если включена одна — отвечает она. Если включено несколько и стоит «Собирать общий ответ» — отвечают все сразу, а Woody собирает из них один самый точный ответ. Если выключить все — Woody отвечает только из собственной памяти, тем, что уже знает."));
+      const holder = h("div"); body.append(holder);
+      (async () => {
+        try {
+          const info = await api("/models");
+          if (!info.models.length) { holder.append(note("На сервере пока не подключено ни одной модели.")); return; }
+          const rows = [];
+          const saveModels = async () => {
+            const off = rows.filter((r) => !r.cb.checked).map((r) => r.name).join(",");
+            try { await save({ disabled_models: off }); statusLine(); }
+            catch (e) { Chat.add("woody", e.userMessage || "Не удалось сохранить.", true); }
+          };
+          const line = h("p", { className: "note" });
+          const statusLine = () => {
+            const on = rows.filter((r) => r.cb.checked).length;
+            line.textContent = on === 0 ? "Все модели выключены — Woody отвечает из своей памяти." : on === 1 ? "Работает одна модель." : `Включено моделей: ${on}.`;
+          };
+          for (const m of info.models) {
+            const cb = h("input", { type: "checkbox", checked: m.enabled });
+            cb.onchange = saveModels;
+            rows.push({ name: m.name, cb });
+            holder.append(h("div", { className: "row" }, h("span", { textContent: m.name }), h("label", { className: "sw" }, cb, h("i"))));
+          }
+          holder.append(line, toggleRow("Собирать общий ответ из всех включённых", "ai_combine"));
+          statusLine();
+        } catch (e) { holder.append(note("Не удалось загрузить список моделей.")); }
+      })();
       };
       const pMemory = () => {
       // --- Память и мозг
@@ -576,6 +623,7 @@
         { id: "jarvis", icon: "spark", title: "Jarvis и оформление", desc: "Тема, сводка дня, уведомления, экспорт чата", build: pJarvis },
         { id: "voice", icon: "voice", title: "Голос", desc: "Озвучка ответов и тембр", build: pVoice },
         { id: "devices", icon: "device", title: "Камера, микрофон и разрешения", desc: "Что Woody может делать на устройстве", build: pDevices },
+        { id: "models", icon: "spark", title: "ИИ-модели", desc: "Включить или выключить каждую модель", build: pModels },
         { id: "memory", icon: "brain", title: "Память и обучение", desc: "Что помнит Woody и как учится", build: pMemory },
         { id: "billing", icon: "card", title: "Тарифы и оплата", desc: "Подписка и валюта", build: pBilling },
         { id: "transfer", icon: "share", title: "Передать Woody", desc: "QR, ссылка и NFC", build: pTransfer },
@@ -862,7 +910,7 @@
   // ---- Woody Code
   $("nav-code").onclick = async () => {
     closeSidebar();
-    if (window.__plan !== "ultra") { openPlansModal(); return; }
+    if (window.__plan !== "ultra" && window.__plan !== "pro") { openPlansModal(); return; }
     if (mode === "voice") await exitVoice();
     WoodyCode.open(() => switchMode("chat"));
   };

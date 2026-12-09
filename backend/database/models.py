@@ -190,6 +190,7 @@ class Group(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(60))
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(10), default="group")  # group | dm (личная переписка двух людей)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
@@ -318,3 +319,36 @@ class ApiUsage(Base):
     calls: Mapped[int] = mapped_column(Integer, default=0)
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# ---------------------------------------------------------------- рассылки админа, общий чат с Woody
+class Broadcast(Base):
+    """Сообщение администратора: показывается мини-окном только тем, кто сейчас онлайн."""
+
+    __tablename__ = "broadcasts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class ChatShare(Base):
+    """Участник чужого чата с Woody (вошёл по приглашению)."""
+
+    __tablename__ = "chat_shares"
+    __table_args__ = (UniqueConstraint("chat_id", "user_id", name="uq_chat_share"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("chat_sessions.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class ChatInvite(Base):
+    """Ссылка-приглашение в чат с Woody. Хранится только хэш токена."""
+
+    __tablename__ = "chat_invites"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("chat_sessions.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_by: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

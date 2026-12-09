@@ -51,7 +51,7 @@ def code_enabled() -> bool:
 def enabled(router: AIRouter) -> bool:
     if os.getenv("JARVIS_ENABLED", "1").strip().lower() in ("0", "false", "no"):
         return False
-    return bool(router.providers)
+    return bool(router.candidates("conversation"))
 
 
 # ------------------------------------------------------------------ OpenAI Live (голос по WebRTC)
