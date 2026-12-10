@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.actions import files as files_action
 from backend.actions import messages as messages_action
+from backend.core import reflex as _reflex
 from backend.core import jarvis
 from backend.core.ai_router import AIRouter, AIUnavailable
 from backend.core.emotion import EmotionState, PARAMS, detect_events
@@ -187,8 +188,14 @@ class Brain:
         if (pro_mode or "") != "ghost":
             self.memory.learn_from_text(user.id, text)
 
+        # --- рефлексы: приветствия, время, шутки, «открой Инстаграм» — отвечаем мгновенно, без ИИ и без ключей
+        rx = _reflex.respond(text, user.name, tz)
+        if rx is not None:
+            emotion.apply("helped_user")
+            return finish(rx.reply, provider="brain", face=rx.face or emotion.face_state(), **({"actions": rx.actions} if rx.actions else {}))
+
         # --- сначала собственный мозг: если вопрос почти точно знаком — отвечаем сами и экономим лимит ключа
-        known = mind.recall(text, 0.9)
+        known = mind.recall(text, 0.85)
         if known:
             emotion.decay(0.05)
             return finish(known[0], provider="brain")
@@ -253,15 +260,15 @@ class Brain:
         except AIUnavailable as exc:
             logger.error("AI недоступен: %s", exc)
             # Лимит закончился или сеть пропала — Woody ищет подходящий ответ в своём мозге.
-            fallback = mind.recall(text, 0.3 if getattr(exc, "disabled", False) else 0.45)
+            fallback = mind.recall(text, 0.3)
             if fallback:
                 emotion.decay(0.05)
                 return finish(fallback[0], provider="brain")
-            if getattr(exc, "disabled", False):
+            if getattr(exc, "disabled", False) or not self.router.providers:
                 emotion.decay()
                 save_emotion(self.session, user.id, emotion)
-                msg = (f"{user.name}, ты выключил все ИИ-модели, поэтому я отвечаю только из собственной памяти — а этого я пока не знаю. "
-                       "Включи хотя бы одну модель: Настройки → ИИ-модели.")
+                msg = (f"{user.name}, на это у меня пока нет готового ответа в памяти. Я могу поболтать, подсказать время и дату, посчитать, пошутить "
+                       "или открыть приложение. Для сложных вопросов нужна ИИ-модель: Настройки → ИИ-модели.")
                 return self._result(msg, emotion, face="confused", error="ai_disabled", provider="brain")
             emotion.apply("task_failure")
             emotion.decay()

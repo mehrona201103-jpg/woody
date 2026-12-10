@@ -104,6 +104,7 @@ body{background:radial-gradient(900px 500px at 85% -10%,rgba(139,92,246,.16),tra
 .nav.on{box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 16px -4px rgba(61,224,255,.35);transform:translateX(3px)}
 .nav:hover{transform:translateX(3px)}
 .chart{overflow:visible}
+.bar3 rect,.seg3 path,.l-draw,.l-area{transition:d .6s ease,height .6s ease,y .6s ease,width .6s ease,transform .6s ease}
 .l-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:ldraw 1.3s ease-out forwards}
 .l-area{opacity:0;animation:lfade .8s ease-out forwards}
 .l-dot{opacity:0;animation:lfade .4s ease-out 1.1s forwards}
@@ -140,6 +141,7 @@ body{background:radial-gradient(900px 500px at 85% -10%,rgba(139,92,246,.16),tra
     <button class="nav" data-t="feedback"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>Отзывы и пожелания</button>
     <button class="nav" data-t="ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>ИИ и токены</button>
     <button class="nav" data-t="broadcast"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1zM15 9a4 4 0 010 6M18 6a8 8 0 010 12"/></svg>Рассылка</button>
+    <button class="nav" data-t="code"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></svg>Woody Code</button>
     <button class="nav" data-t="bot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3L2 11l7 2.5L11.5 21l3-5 5 4z"/></svg>Telegram-бот</button>
     <button class="nav" data-t="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Настройки</button>
     <div class="spacer"></div>
@@ -235,6 +237,19 @@ const kpi = (label, val, sub, c) => `<div class="card kpi tilt" style="--c:${c |
 
 /* ---------- вкладки ---------- */
 async function loadOverview() { OV = await api("/panel/overview"); $("upd").textContent = "обновлено " + new Date().toLocaleTimeString("ru-RU"); const p = OV.cards.pending_payments; const b = $("bd-pay"); b.textContent = p; b.classList.toggle("hidden", !p); return OV; }
+function bot_(o, t, s) {
+  return `<div class="grid g22"><div class="card tilt"><h3>Состояние бота</h3>
+      ${!t.configured ? `<div class="empty">Токен бота не задан (BOT_TOKEN / TELEGRAM_BOT_TOKEN).</div>` : `<table><tbody>
+      <tr><td class="muted">Статус</td><td><span class="tag ${t.ok ? "on" : "blocked"}">${t.ok ? "работает" : "ошибка " + esc(t.error || "")}</span></td></tr>
+      <tr><td class="muted">Имя</td><td>@${esc(t.username || "—")}</td></tr><tr><td class="muted">ID бота</td><td>${esc(t.id || "—")}</td></tr>
+      <tr><td class="muted">Webhook</td><td style="overflow-wrap:anywhere">${esc(t.webhook || "не установлен")}</td></tr>
+      <tr><td class="muted">В очереди</td><td>${fmt(t.pending)}</td></tr><tr><td class="muted">Последняя ошибка</td><td>${esc(t.last_error || "нет")}</td></tr></tbody></table>
+      <div class="row" style="margin-top:12px"><button class="btn sm" id="setwh">Установить webhook</button></div>`}</div>
+      <div class="card tilt"><h3>Привязки Telegram</h3>${donut([{ k: "С Telegram", v: o.cards.telegram_users, color: "#229ed9" }, { k: "Без Telegram", v: Math.max(0, o.cards.users - o.cards.telegram_users), color: "#334155" }], "польз.")}</div></div>
+      <div class="card" style="margin-top:14px"><h3>Новые привязки / входы через Telegram · 14 дней</h3>${barChart(s.labels, s.telegram, "#229ed9", "привязок")}</div>
+      <div class="card" style="margin-top:14px"><h3>Публикация отзывов в канал</h3><p class="muted" style="overflow-wrap:anywhere">${esc(o.reviews_status || "—")}</p></div>
+      <div class="card" style="margin-top:14px"><h3>Если вход через Telegram пишет «Bot domain invalid»</h3><p class="muted">В @BotFather: <b>/setdomain</b> → выбери бота @${esc(t.username || "…")} → отправь <b>woodyai.up.railway.app</b> (без https://). Токен в Railway должен принадлежать именно этому боту.</p></div>`;
+}
 const views = {
   async overview() {
     const o = await loadOverview(), c = o.cards, s = o.series;
@@ -281,20 +296,29 @@ const views = {
       <div class="card" style="margin-top:14px"><h3>Подключённые провайдеры</h3><div class="scroll"><table><thead><tr><th>Имя</th><th>Задачи</th></tr></thead><tbody>${o.providers.map((p) => `<tr><td>${esc(p.name)}</td><td class="muted">${esc((p.tasks || []).join(", "))}</td></tr>`).join("")}</tbody></table></div></div>
       <div class="card" style="margin-top:14px"><h3>Мозг Woody</h3><div class="row"><span class="tag">всего: ${fmt(o.brain.total)}</span><span class="tag on">самообучение: ${fmt(o.brain.self_taught)}</span><span class="tag pro">из ответов ИИ: ${fmt(o.brain.from_ai)}</span></div></div>`;
   },
-  async bot() {
-    const o = await loadOverview(), t = o.telegram, s = o.series;
-    return `<div class="grid g22"><div class="card tilt"><h3>Состояние бота</h3>
-      ${!t.configured ? `<div class="empty">Токен бота не задан (BOT_TOKEN / TELEGRAM_BOT_TOKEN).</div>` : `<table><tbody>
-      <tr><td class="muted">Статус</td><td><span class="tag ${t.ok ? "on" : "blocked"}">${t.ok ? "работает" : "ошибка " + esc(t.error || "")}</span></td></tr>
-      <tr><td class="muted">Имя</td><td>@${esc(t.username || "—")}</td></tr><tr><td class="muted">ID бота</td><td>${esc(t.id || "—")}</td></tr>
-      <tr><td class="muted">Webhook</td><td style="overflow-wrap:anywhere">${esc(t.webhook || "не установлен")}</td></tr>
-      <tr><td class="muted">В очереди</td><td>${fmt(t.pending)}</td></tr><tr><td class="muted">Последняя ошибка</td><td>${esc(t.last_error || "нет")}</td></tr></tbody></table>
-      <div class="row" style="margin-top:12px"><button class="btn sm" id="setwh">Установить webhook</button></div>`}</div>
-      <div class="card tilt"><h3>Привязки Telegram</h3>${donut([{ k: "С Telegram", v: o.cards.telegram_users, color: "#229ed9" }, { k: "Без Telegram", v: Math.max(0, o.cards.users - o.cards.telegram_users), color: "#334155" }], "польз.")}</div></div>
-      <div class="card" style="margin-top:14px"><h3>Новые привязки / входы через Telegram · 14 дней</h3>${barChart(s.labels, s.telegram, "#229ed9", "привязок")}</div>
-      <div class="card" style="margin-top:14px"><h3>Публикация отзывов в канал</h3><p class="muted" style="overflow-wrap:anywhere">${esc(o.reviews_status || "—")}</p></div>
-      <div class="card" style="margin-top:14px"><h3>Если вход через Telegram пишет «Bot domain invalid»</h3><p class="muted">В @BotFather: <b>/setdomain</b> → выбери бота @${esc(t.username || "…")} → отправь <b>woodyai.up.railway.app</b> (без https://). Токен в Railway должен принадлежать именно этому боту.</p></div>`;
+  async code() {
+    const d = await api("/panel/code");
+    const row = (c) => `<tr><td>${c.ok ? "✅" : c.warn ? "⚠️" : "❌"}</td><td><b>${esc(c.name)}</b><div class="muted">${esc(c.detail)}</div></td></tr>`;
+    const ev = (e) => `<tr><td>${e.ok ? "✅" : "❌"}</td><td>user ${e.user} · ${esc(e.project)} <span class="muted">${esc(e.kind)}</span><div class="muted">${esc(e.error || "запущено")}</div></td><td class="muted">${new Date(e.t * 1000).toLocaleTimeString()}</td></tr>`;
+    return `<div class="grid g2"><div class="card"><h3>Чек запуска проектов <span class="tag ${d.ok ? "on" : "blocked"}">${d.ok ? "всё работает" : "есть проблемы"}</span></h3>
+      <table><tbody>${d.checks.map(row).join("")}</tbody></table>
+      <div class="row" style="margin-top:12px"><button class="btn" id="codecheck">Запустить полный чек (пробный запуск)</button></div></div>
+      <div class="card"><h3>Активные проекты пользователей</h3><div class="scroll"><table><tbody>${d.runs.filter((r) => r.alive).map((r) => `<tr><td>user ${r.user} · ${esc(r.project)}<div class="muted">порт ${r.port} · ${esc(r.kind)} · осталось ${Math.ceil(r.left / 60)} мин</div></td><td><button class="btn ghost sm" data-codestop="${esc(r.id)}">Стоп</button></td></tr>`).join("") || `<tr><td class="empty">Сейчас ничего не запущено</td></tr>`}</tbody></table></div></div></div>
+      <div class="card" style="margin-top:14px"><h3>Последние запуски</h3><div class="scroll"><table><tbody>${d.events.map(ev).join("") || `<tr><td class="empty">Запусков ещё не было</td></tr>`}</tbody></table></div></div>`;
   },
+  async bot() {
+    const tr = await api("/panel/telegram").catch(() => null);
+    const roles = !tr ? "" : `<div class="grid g2" style="margin-bottom:14px"><div class="card"><h3>Админ-бот <span class="tag ${tr.admin.configured ? "on" : "blocked"}">${tr.admin.configured ? "подключён" : "нет токена"}</span></h3>
+      <p class="muted">Заявки на оплату, оплаты Stars/Crypto и команды админа. Бот: <b>@${esc(tr.admin.username || "—")}</b> · переменная <code>${esc(tr.admin.env || "—")}</code> · чат админа: ${tr.admin.chat_set ? "задан" : "<b>НЕ ЗАДАН (TELEGRAM_ADMIN_CHAT_ID)</b>"}</p>
+      <p class="muted">Последняя отправка: ${tr.last_send.ok === null ? "ещё не было" : tr.last_send.ok ? "✅ доставлено" : "❌ " + esc(tr.last_send.error)}</p>
+      <div class="row"><button class="btn sm" id="tgtest">Отправить тест админу</button><button class="btn ghost sm" id="tgwebhooks">Переустановить webhook-и</button></div></div>
+      <div class="card"><h3>Бот регистрации <span class="tag ${tr.login.separate ? "on" : "blocked"}">${tr.login.separate ? "отдельный" : "тот же, что админ"}</span></h3>
+      <p class="muted">Сюда Woody направляет новых пользователей. Бот: <b>@${esc(tr.login.username || "—")}</b> · переменная <code>${esc(tr.login.env || "—")}</code></p>
+      ${tr.login.separate ? "" : `<p class="muted">Отдельный бот не найден. Добавь его токен в Variables: <code>TELEGRAM_REGISTER_BOT_TOKEN</code>.</p>`}</div></div>`;
+    const o = await loadOverview(), t = o.telegram, s = o.series;
+    return roles + bot_(o, t, s);
+  },
+
   async broadcast() {
     const b = await api("/panel/broadcasts");
     return `<div class="grid g2"><div class="card"><h3>Новая рассылка <span class="muted">сейчас онлайн: <b id="bcon">${fmt(b.online)}</b></span></h3>
@@ -351,6 +375,14 @@ document.addEventListener("click", async (e) => {
       const r = await api(`/panel/payments/${t.dataset.rc}/receipt`);
       const m = document.createElement("div"); m.className = "modal"; m.innerHTML = `<div class="box"><div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Чек оплаты</b><button class="btn ghost sm" id="mx">Закрыть</button></div>${r.receipt ? `<img src="${esc(r.receipt)}" alt="чек"/>` : "Нет изображения"}</div>`;
       m.onclick = (ev) => { if (ev.target === m || ev.target.id === "mx") m.remove(); }; document.body.appendChild(m);
+    } else if (t.id === "codecheck") {
+      t.disabled = true; t.textContent = "Проверяю…"; const d = await api("/panel/code/check", { method: "POST" }); toast(d.ok ? "Запуск работает" : "Есть проблемы — смотри отметки"); show(tab);
+    } else if (t.dataset.codestop) {
+      await api("/panel/code/stop/" + t.dataset.codestop, { method: "POST" }); toast("Остановлено"); show(tab);
+    } else if (t.id === "tgtest") {
+      const r = await api("/panel/telegram/test", { method: "POST" }); toast(r.ok ? "Тест отправлен админу ✅" : "Не доставлено: " + r.error); show(tab);
+    } else if (t.id === "tgwebhooks") {
+      const r = await api("/panel/telegram/webhooks", { method: "POST" }); toast(r.ok ? "Webhook-и переустановлены" : r.error); show(tab);
     } else if (t.id === "bcsend") {
       const text = $("bcx").value.trim(); if (!text) { toast("Напиши текст"); return; }
       const r = await api("/panel/broadcast", { method: "POST", body: JSON.stringify({ title: $("bct").value.trim(), text }) });
@@ -366,7 +398,7 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("input", (e) => { if (e.target.id === "usq") renderUsers(); });
 
-const TITLES = { overview: "Обзор", users: "Пользователи", payments: "Заявки на тарифы", feedback: "Отзывы и пожелания", ai: "ИИ и токены", broadcast: "Рассылка", bot: "Telegram-бот", settings: "Настройки" };
+const TITLES = { overview: "Обзор", users: "Пользователи", payments: "Заявки на тарифы", feedback: "Отзывы и пожелания", ai: "ИИ и токены", broadcast: "Рассылка", code: "Woody Code · запуск", bot: "Telegram-бот", settings: "Настройки" };
 async function show(t) {
   tab = t; $("title").textContent = TITLES[t]; $("side").classList.remove("open");
   document.querySelectorAll(".nav[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
@@ -395,9 +427,49 @@ if (matchMedia("(hover:hover) and (pointer:fine)").matches && !matchMedia("(pref
   });
   document.addEventListener("pointerleave", () => { if (cur) cur.style.transform = ""; }, true);
 }
+// ---------- живая панель: данные обновляются каждые 2 секунды без перерисовки и мигания
+const LIVE = new Set(["overview", "ai", "bot", "code", "payments", "feedback", "broadcast"]);
+let livePending = false;
+const FORM = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+function patch(cur, next) {
+  // выравниваем текущий DOM по новому: меняем только текст и атрибуты; поля ввода не трогаем
+  if (FORM.has(cur.nodeName)) return;
+  const cn = cur.childNodes, nn = next.childNodes;
+  if (cn.length !== nn.length) { cur.replaceChildren(...[...nn].map((n) => n.cloneNode(true))); return; }
+  for (let i = 0; i < nn.length; i++) {
+    const a = cn[i], b = nn[i];
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b.cloneNode(true)); continue; }
+    if (a.nodeType === 3) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; continue; }
+    if (a.nodeType !== 1) continue;
+    if (a.hasAttribute("data-count")) { animateTo(a, +b.getAttribute("data-count")); continue; }
+    for (const at of [...b.attributes]) if (at.name !== "style" || !/animation/.test(at.value)) { if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); }
+    for (const at of [...a.attributes]) if (!b.hasAttribute(at.name) && at.name !== "style" && at.name !== "class") a.removeAttribute(at.name);
+    if (a.className !== b.className && !/rise|l-draw|l-area|l-dot|bar3|seg3/.test(a.className + b.className)) a.className = b.className;
+    patch(a, b);
+  }
+}
+function animateTo(el, to) {
+  const from = +el.dataset.count || 0; if (from === to) return;
+  el.dataset.count = to; const t0 = performance.now(), dur = 700;
+  const step = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(Math.round(from + (to - from) * e)); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+async function liveTick() {
+  if (livePending || document.hidden || !LIVE.has(tab) || $("app").classList.contains("hidden")) return;
+  const ae = document.activeElement; if (ae && FORM.has(ae.nodeName)) return;   // не мешаем вводу
+  livePending = true; const mine = tab;
+  try {
+    const html = await views[mine]();
+    if (mine !== tab) return;
+    const box = document.createElement("div"); box.innerHTML = html;
+    patch($("view"), box);
+    const u = $("upd"); if (u) u.textContent = new Date().toLocaleTimeString();
+  } catch (_) { /* нет связи — в следующий раз */ }
+  finally { livePending = false; }
+}
 function start() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden"); show(tab);
-  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && (tab === "overview" || tab === "ai" || tab === "bot")) show(tab); }, 30000);
+  clearInterval(timer); timer = setInterval(liveTick, 2000);
 }
 function logout() { TOKEN = ""; sessionStorage.removeItem("woody_admin"); clearInterval(timer); $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
 document.querySelectorAll(".nav[data-t]").forEach((b) => (b.onclick = () => show(b.dataset.t)));

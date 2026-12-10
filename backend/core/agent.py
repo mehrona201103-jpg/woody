@@ -209,6 +209,8 @@ def _intent(request: str) -> str | None:
     r = (request or "").strip()
     if r.startswith("/sh ") or r.startswith("!"):
         return "sh"
+    if r.lower().startswith("/check"):
+        return "check"
     if _TEST_RE.search(r):
         return "test"
     if _STOP_RE.search(r) and len(r) < 60:
@@ -267,6 +269,13 @@ async def _control(router, job: Job, intent: str, request: str, workspace: dict,
     files = workspace.get("files") or {}
     project = workspace.get("name") or "project"
     plan = opts.get("plan") or "free"
+    if intent == "check":
+        job.step("Проверяю запуск: права, Python, Node, порты, пробный проект…", "plan")
+        d = await runner.diagnose(full=True)
+        lines = [("✅ " if c["ok"] else ("⚠️ " if c["warn"] else "❌ ")) + f"**{c['name']}** — {c['detail']}" for c in d["checks"]]
+        job.step("Готово", "ok" if d["ok"] else "warn")
+        head = "Запуск работает на всех способах." if d["ok"] else "Есть проблемы с запуском — смотри отметки ❌."
+        return {"reply": head + "\n\n" + "\n".join("- " + x for x in lines), "chat": True, "files": []}
     if intent == "stop":
         n = runner.stop_user(job.user_id)
         workspace.pop("run_id", None)
@@ -326,9 +335,9 @@ async def run_agent(router, job: Job, request: str, workspace: dict, export_dir:
     opts = opts or {}
     try:
         action = opts.get("action")
-        intent = action if action in ("run", "stop", "logs", "deploy", "sh", "test") else _intent(request)
+        intent = action if action in ("run", "stop", "logs", "deploy", "sh", "test", "check") else _intent(request)
         gen_words = bool(_GEN_RE.search(request or "")) and not request.strip().startswith(("/sh", "!"))
-        if intent and (action or not gen_words or intent in ("stop", "logs", "sh", "test")):
+        if intent and (action or not gen_words or intent in ("stop", "logs", "sh", "test", "check")):
             result = await _control(router, job, intent, request, workspace, opts)
             job.result = {"project": workspace.get("name") or "project", **result}
             if count_cb and intent in ("run", "deploy"):
@@ -437,6 +446,7 @@ async def run_agent(router, job: Job, request: str, workspace: dict, export_dir:
             files["README.md"] = f"# {project}\n\n{plan.get('summary') or request}\n\n## Запуск\n\n" + (f"```\n{run_line}\n```\n" if run_line else "Запусти `start.bat` (Windows) или `./start.sh` (Linux/macOS).\n")
         files.update(launchers(project, files, plan.get("run") or ""))
 
+        workspace["files"], workspace["name"] = files, project   # сохраняем сразу: что бы ни случилось при запуске, проект не потеряется
         # 5b) запуск локально (+ самоисправление по логам)
         run_info, need_perm, deploy_info = None, False, None
         if want_run:

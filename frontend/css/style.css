@@ -1235,3 +1235,10 @@ body.float-mode #float-eyes{opacity:1;visibility:visible}
   .cx-term{padding:14px 12px 6px}.cx-prev iframe{height:300px}
 }
 @media(prefers-reduced-motion:reduce){.cx-blk,.cx-spin,.cx-chip i{animation:none}}
+
+/* ---------- «слушать всегда» ---------- */
+.wake-pill{position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:60;background:rgba(10,16,34,.88);color:#cfe9ff;border:1px solid rgba(61,224,255,.35);border-radius:999px;padding:6px 12px 6px 28px;font-size:12px;backdrop-filter:blur(8px);pointer-events:none;position:fixed}
+.wake-pill:before{content:"";position:absolute;left:11px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#34d399;animation:wkp 1.6s ease-in-out infinite}
+.wake-pill.armed:before{background:#fbbf24;animation-duration:.6s}.wake-pill.off:before{background:#ef4444;animation:none}
+.wake-pill.hidden{display:none}
+@keyframes wkp{50%{opacity:.3;transform:scale(.7)}}

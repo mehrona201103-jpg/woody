@@ -174,7 +174,7 @@ class Mind:
 
     def seed_from_file(self, path: Path) -> int:
         """Если мозг пуст, а в репозитории лежит data/brain_seed.json — загружает его (переживает любой деплой)."""
-        if self.count() or not path.exists():
+        if not path.exists():
             return 0
         try:
             return self.import_items(json.loads(path.read_text(encoding="utf-8")).get("items", []))

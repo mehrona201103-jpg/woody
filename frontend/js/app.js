@@ -37,6 +37,7 @@
   function ui(on) { $("stage").classList.toggle("listening", on); }
 
   async function enterVoice(greeting) {
+    Wake.pause();
     if (mode === "voice") return;
     Voice.unlock(); micMuted = false; voiceOn = true;
     $("v-mic").classList.add("on"); caption("");
@@ -86,6 +87,7 @@
   }
 
   async function exitVoice() {
+    setTimeout(() => Wake.resume(), 800);
     if (!voiceOn && mode !== "voice") return;
     voiceOn = false; Live.stop(); clearTimeout(voiceFinalTimer); pendingVoiceText = ""; Voice.stopConversation(); Voice.stopSpeaking(); Chat.abort(); stopCamera();
     ui(false); Face.setActivity("idle"); Chat.setStatus(""); caption("");
@@ -238,13 +240,14 @@
     Chat.newChat(); History.refresh(); Groups.refresh();
     Auth.hide(); switchMode("chat"); $("app").classList.add("active");
     Broadcast.start();
+    if (Wake.enabled()) Wake.start();
     joinFromLink();
     Learn.resume();
     // Push lifecycle hooks may be absent when the optional notifications module is not loaded.
     // They must never block a successful account login or app startup.
     if (typeof startNotifications === "function") startNotifications();
     if (typeof Jarvis !== "undefined") Jarvis.start();
-    api("/status").then((st) => { if (!st.providers.length) Chat.add("woody", "AI-провайдеры не настроены. Добавь AI_PROVIDER_1_* или OPENROUTER_API_KEY в Variables на сервере — и я смогу отвечать.", true); }).catch(() => {});
+    api("/status").then((st) => { if (!st.providers.length) Chat.add("woody", "ИИ-модели пока не подключены, но я живой: отвечаю из собственной памяти, считаю, шучу и открываю приложения. Для сложных вопросов добавь AI_PROVIDER_1_* в Variables на сервере.", true); }).catch(() => {});
   }
 
   // Ссылка-приглашение вида /?join=TOKEN: запоминаем до входа, потом присоединяем к общему чату с Woody
@@ -290,7 +293,7 @@
 
   async function logout(callApi) {
     voiceOn = false; Live.stop(); Voice.stopConversation(); Voice.stopSpeaking(); stopCamera(); Chat.abort();
-    WoodyCode.close(); WoodyCode.reset(); Broadcast.stop(); window.__plan = "free";
+    WoodyCode.close(); WoodyCode.reset(); Broadcast.stop(); Wake.stop(); window.__plan = "free";
     if (callApi) { try { await api("/auth/logout", { method: "POST" }); } catch (_) { /* — */ } }
     if (typeof stopNotifications === "function") stopNotifications();
     if (typeof Jarvis !== "undefined") Jarvis.stop();
@@ -395,6 +398,12 @@
       // --- Голос
       body.append(section("Голос"));
       body.append(toggleRow("Отвечать голосом", "voice_replies", (on) => Voice.setVoiceReplies(on)));
+      if (Wake.supported) {
+        const wk = h("input", { type: "checkbox", checked: Wake.enabled() });
+        wk.onchange = () => Wake.set(wk.checked);
+        body.append(h("div", { className: "row" }, h("span", { textContent: "Слушать всегда: «Вуди, …»" }), h("label", { className: "sw" }, wk, h("i"))));
+        body.append(note("Как Siri: скажи «Вуди, открой Инстаграм» или «Вуди, который час» — микрофон ждёт имя и выполняет команду. Работает, пока приложение открыто на экране; браузер не даёт слушать в фоне и при выключенном экране."));
+      }
       if (window.__liveOK) body.append(toggleRow("Живой голос OpenAI (Live)", "live_voice"), note("Разговор в голосовом режиме идёт напрямую с OpenAI Live по WebRTC: быстрее и естественнее. Если не запустится, включится обычный режим."));
       const eng = h("input", { type: "checkbox", checked: settings.voice_engine !== "natural" });
       const vsel = h("select");

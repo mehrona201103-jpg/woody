@@ -17,8 +17,13 @@ from backend.database.models import Feedback, PaymentRequest, User, TelegramBind
 logger = logging.getLogger("woody.admin")
 
 
+from backend.core import tgbots
+
+LAST_SEND: dict = {"ok": None, "error": "", "t": 0}
+
+
 def bot_token() -> str:
-    return (os.getenv("TELEGRAM_ADMIN_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    return tgbots.admin_token()
 
 
 def admin_chat_id() -> str:
@@ -37,20 +42,33 @@ def _api() -> str:
 
 
 async def tg_send(method: str, **kwargs) -> dict:
+    """Отправка через админ-бота. Если он не может написать админу — пробуем остальные токены ботов из окружения."""
+    import time as _t
     token = bot_token()
     if not token:
         logger.warning("TELEGRAM_ADMIN_BOT_TOKEN не задан")
+        LAST_SEND.update(ok=False, error="Не задан TELEGRAM_ADMIN_BOT_TOKEN", t=int(_t.time()))
         return {}
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            r = await client.post(f"{_api()}/{method}", json=kwargs)
-            data = r.json()
-            if not data.get("ok"):
-                logger.error("Telegram %s: %s", method, data)
+    order = [token] + [t for t in dict.fromkeys(tgbots.all_tokens().values()) if t != token and t != tgbots.login_token()] + ([tgbots.login_token()] if tgbots.login_token() not in (token, "") else [])
+    last: dict = {}
+    for tk in order[:4]:
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
+                r = await client.post(f"https://api.telegram.org/bot{tk}/{method}", json=kwargs)
+                data = r.json()
+        except Exception as exc:
+            logger.error("Telegram %s failed: %s", method, exc)
+            last = {"ok": False, "description": str(exc)}
+            continue
+        if data.get("ok"):
+            LAST_SEND.update(ok=True, error="" if tk == token else "ушло через запасной бот", t=int(_t.time()))
             return data
-    except Exception as exc:
-        logger.error("Telegram %s failed: %s", method, exc)
-        return {}
+        logger.error("Telegram %s: %s", method, data)
+        last = data
+        if "chat not found" not in str(data.get("description", "")).lower() and data.get("error_code") not in (401, 403):
+            break
+    LAST_SEND.update(ok=False, error=str(last.get("description") or "ошибка Telegram")[:200], t=int(_t.time()))
+    return last
 
 
 async def tg_send_photo_bytes(chat_id: str, photo_bytes: bytes, caption: str = "") -> dict:
@@ -308,6 +326,16 @@ async def setup_webhook(public_base: str) -> None:
             logger.info("webhook info: %s", info.json())
     except Exception as exc:
         logger.error("setWebhook failed: %s", exc)
+
+
+async def notify_paid(user: User, req: PaymentRequest, how: str) -> bool:
+    """Автоматическая оплата (Telegram Stars / Crypto) прошла — сообщаем админу."""
+    chat = admin_chat_id()
+    if not chat or not bot_token():
+        return False
+    text = (f"✅ Оплата получена ({how})\n👤 {user.name} (id={user.id})\n📧 {user.email or '—'}\n"
+            f"📦 Тариф: {req.plan.upper()} / {req.period}\n💰 {req.amount} {getattr(req, 'currency', '')}\n🔖 заявка #{req.id} — тариф активирован автоматически")
+    return bool((await tg_send("sendMessage", chat_id=chat, text=text)).get("ok"))
 
 
 async def notify_feedback(fb: Feedback, user: User) -> bool:

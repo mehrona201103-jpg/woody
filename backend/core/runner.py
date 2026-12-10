@@ -64,6 +64,41 @@ def _uid_for(user_id: int) -> int:
     return 30000 + (int(user_id) % 30000)
 
 
+_DROP: dict = {"ok": None, "why": ""}
+
+
+async def can_drop() -> bool:
+    """Можно ли запускать процессы под отдельным uid. На Railway/в некоторых контейнерах setuid запрещён (Errno 1) — тогда работаем без смены uid."""
+    if _DROP["ok"] is not None:
+        return bool(_DROP["ok"])
+    ok, why = False, ""
+    if _is_root():
+        try:
+            proc = await asyncio.create_subprocess_exec(sys.executable, "-c", "pass", preexec_fn=_preexec(_uid_for(0) + 1, 60),
+                                                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, stdin=asyncio.subprocess.DEVNULL)
+            ok = (await proc.wait()) == 0
+            why = "" if ok else "процесс не стартовал под другим uid"
+        except Exception as exc:  # noqa: BLE001
+            ok, why = False, f"{type(exc).__name__}: {exc}"
+    else:
+        why = "Woody запущен не от root"
+    _DROP.update(ok=ok, why=why)
+    return ok
+
+
+async def _uid(user_id: int) -> int | None:
+    return _uid_for(user_id) if await can_drop() else None
+
+
+# журнал запусков для админки и диагностики
+EVENTS: list[dict] = []
+
+
+def _log_event(user_id: int, project: str, ok: bool, error: str = "", kind: str = "") -> None:
+    EVENTS.append({"t": int(time.time()), "user": int(user_id), "project": project, "ok": ok, "error": error[:300], "kind": kind})
+    del EVENTS[:-60]
+
+
 # ------------------------------------------------------------------ проверка кода
 _DANGER = [
     (r"rm\s+-rf?\s+(/|~|\$HOME|\*)(\s|$)", "удаление корня/домашней папки"),
@@ -252,8 +287,11 @@ def _preexec(uid: int | None, cpu_s: int):
                 resource.setrlimit(resource.RLIMIT_NPROC, (256, 256))
             except Exception:  # noqa: BLE001
                 pass
-            os.setgroups([])
             os.setgid(uid)
+            try:
+                os.setgroups([])
+            except Exception:  # noqa: BLE001
+                pass
             os.setuid(uid)
     return fn
 
@@ -358,7 +396,7 @@ def write_files(user_id: int, project: str, files: dict[str, str]) -> Path:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(code, encoding="utf-8")
-    if _is_root():
+    if _is_root() and _DROP["ok"]:
         uid = _uid_for(user_id)
         for base, dirs, fs in os.walk(ws):
             for n in dirs + fs:
@@ -366,14 +404,17 @@ def write_files(user_id: int, project: str, files: dict[str, str]) -> Path:
                     os.chown(os.path.join(base, n), uid, uid, follow_symlinks=False)
                 except Exception:  # noqa: BLE001
                     pass
-        os.chown(ws, uid, uid)
-        os.chmod(ws, 0o700)
+        try:
+            os.chown(ws, uid, uid)
+            os.chmod(ws, 0o700)
+        except Exception:  # noqa: BLE001
+            pass
     return ws
 
 
 def harden() -> None:
     """Вызывается при старте Woody от root: закрывает данные и ключи от процессов пользователей (они идут под другим uid)."""
-    if not (enabled() and _is_root()):
+    if not (enabled() and _is_root() and _DROP["ok"]):
         return
     try:
         data = Path(settings.db_path).parent
@@ -399,7 +440,10 @@ async def _run_setup(plan: Plan, ws: Path, env: dict[str, str], log_path: Path, 
         with open(log_path, "ab") as fh:
             fh.write(f"\n$ {pretty}\n".encode())
             fh.flush()
-            proc = await _spawn(argv, ws, env, fh, uid, SETUP_TIMEOUT + 30)
+            try:
+                proc = await _spawn(argv, ws, env, fh, uid, SETUP_TIMEOUT + 30)
+            except Exception as exc:  # noqa: BLE001
+                return f"Не удалось запустить «{pretty}»: {type(exc).__name__}: {exc}"
             try:
                 code = await asyncio.wait_for(proc.wait(), SETUP_TIMEOUT)
             except asyncio.TimeoutError:
@@ -427,11 +471,12 @@ async def start(user_id: int, plan_name: str, project: str, files: dict[str, str
     if sum(1 for r in RUNS.values() if r.alive()) >= MAX_GLOBAL:
         return {"ok": False, "error": "Сервер сейчас занят чужими проектами. Попробуй через пару минут."}
 
+    await can_drop()
     ws = write_files(user_id, project, files)
     plan = detect(files, ws)
     if plan is None:
         return {"ok": False, "error": "Не понял, как это запускать: нет package.json / .py-файла / index.html."}
-    uid = _uid_for(user_id) if _is_root() else None
+    uid = await _uid(user_id)
     port = _free_port()
     rid = secrets.token_urlsafe(9).replace("-", "a").replace("_", "b")
     log = ws / ".woody_run.log"
@@ -444,6 +489,7 @@ async def start(user_id: int, plan_name: str, project: str, files: dict[str, str
     err = await _run_setup(plan, ws, env, log, uid, step)
     if err:
         tmp = Run(rid, user_id, project, port, ws, log, time.time(), lim["ttl"], plan.kind, "", None, "crashed")
+        _log_event(user_id, project, False, err, plan.kind)
         return {"ok": False, "error": err, "logs": tail(tmp)}
 
     argv = [a.replace("{PORT}", str(port)) for a in plan.cmd]
@@ -454,7 +500,8 @@ async def start(user_id: int, plan_name: str, project: str, files: dict[str, str
         proc = await _spawn(argv, ws, env, fh, uid, lim["ttl"] + 60)
     except Exception as exc:  # noqa: BLE001
         fh.close()
-        return {"ok": False, "error": f"Не удалось запустить: {exc}"}
+        _log_event(user_id, project, False, f"{type(exc).__name__}: {exc}", plan.kind)
+        return {"ok": False, "error": f"Не удалось запустить: {type(exc).__name__}: {exc}"}
     fh.close()
     run = Run(rid, user_id, project, port, ws, log, time.time(), lim["ttl"], plan.kind, pretty, proc, "starting")
     RUNS[rid] = run
@@ -464,12 +511,14 @@ async def start(user_id: int, plan_name: str, project: str, files: dict[str, str
         await asyncio.sleep(0.7)
         if not run.alive():
             run.status = "crashed"
+            _log_event(user_id, project, False, f"код {proc.returncode}", plan.kind)
             return {"ok": False, "error": f"Программа завершилась сразу после запуска (код {proc.returncode}).", "logs": tail(run), "run": run.public()}
         cands = [port] + [int(m) for m in _PORT_RE.findall(tail(run, 60, 4000)) if 1024 < int(m) < 65536]
         for p in dict.fromkeys(cands):
             if _port_open(p):
                 run.real_port = p
                 run.status = "running"
+                _log_event(user_id, project, True, "", plan.kind)
                 return {"ok": True, "run": run.public()}
     _kill(proc)
     run.status = "crashed"
@@ -485,12 +534,13 @@ async def exec_cmd(user_id: int, plan_name: str, command: str, timeout: int = 60
     for rx, why in _DANGER_RE:
         if rx.search(command):
             return {"ok": False, "output": f"Команду не выполняю: {why}."}
+    await can_drop()
     ws = workspace_dir(user_id)
     if not ws.exists():
         return {"ok": False, "output": "Сначала создай проект."}
     env = _env(ws, 0, LIMITS[plan_name]["mem_mb"])
     env["PATH"] = f"{ws / '.venv' / 'bin'}:{ws / 'node_modules' / '.bin'}:{env['PATH']}"
-    uid = _uid_for(user_id) if _is_root() else None
+    uid = await _uid(user_id)
     out = ws / ".woody_exec.log"
     with open(out, "wb") as fh:
         proc = await _spawn(["/bin/sh", "-c", command] if IS_POSIX else ["cmd", "/c", command], ws, env, fh, uid, timeout + 5)
@@ -501,3 +551,46 @@ async def exec_cmd(user_id: int, plan_name: str, command: str, timeout: int = 60
             code = -9
     text = out.read_text(encoding="utf-8", errors="replace")[-6000:]
     return {"ok": code == 0, "code": code, "output": text.strip() or "(пусто)"}
+
+
+# ------------------------------------------------------------------ диагностика («чек» запуска)
+async def diagnose(full: bool = True) -> dict:
+    """Проверяет все способы запуска: окружение, права, Python/venv, Node, Railway и (full) реальный пробный запуск + прокси-порт."""
+    import urllib.request
+    from backend.core import railway
+    checks: list[dict] = []
+
+    def add(name: str, ok: bool, detail: str = "", warn: bool = False) -> None:
+        checks.append({"name": name, "ok": ok, "warn": warn and not ok, "detail": detail})
+
+    add("Запуск включён", enabled(), "WOODY_CODE_RUN=1 включает на боевом сервере" if not enabled() else ("вне production" if settings.app_env != "production" else "WOODY_CODE_RUN=1"))
+    dropped = await can_drop()
+    add("Отдельный uid для проектов", dropped, "изоляция по пользователям" if dropped else (_DROP["why"] or "нет") + " — проекты идут под тем же пользователем, это нормально на Railway", warn=True)
+    try:
+        ROOT_DIR.mkdir(parents=True, exist_ok=True)
+        probe = ROOT_DIR / ".probe"
+        probe.write_text("ok")
+        probe.unlink()
+        add("Папка запусков", True, str(ROOT_DIR))
+    except Exception as exc:  # noqa: BLE001
+        add("Папка запусков", False, f"{type(exc).__name__}: {exc}")
+    add("Python + venv", bool(sys.executable), sys.executable)
+    add("Node.js / npm", bool(shutil.which("npm")), "для Node-проектов" if shutil.which("npm") else "не установлен — Node-проекты не запустятся", warn=True)
+    add("Railway-токен владельца", bool(railway.owner_token()), "RAILWAY_API_TOKEN задан" if railway.owner_token() else "не задан — деплой только с токеном пользователя", warn=True)
+    add("Свободные порты", True, f"{PORT_LO}–{PORT_HI}, активных проектов: {sum(1 for r in RUNS.values() if r.alive())}/{MAX_GLOBAL}")
+    if full and enabled():
+        steps: list[str] = []
+        res = await start(0, "pro", "selftest", {"index.html": "<!doctype html><title>ok</title><h1>Woody OK</h1>"}, lambda t, k: steps.append(t))
+        if res.get("ok"):
+            run = res["run"]
+            try:
+                body = await asyncio.to_thread(lambda: urllib.request.urlopen(f"http://127.0.0.1:{run['port']}/", timeout=4).read(80))
+                add("Пробный запуск + порт", b"Woody OK" in body, f"порт {run['port']}, ответ получен")
+            except Exception as exc:  # noqa: BLE001
+                add("Пробный запуск + порт", False, f"не ответил: {type(exc).__name__}")
+            stop(run["id"])
+            RUNS.pop(run["id"], None)
+        else:
+            add("Пробный запуск + порт", False, res.get("error") or "ошибка")
+    ok = all(c["ok"] or c["warn"] for c in checks)
+    return {"ok": ok, "checks": checks, "events": EVENTS[-15:][::-1], "runs": [r.public() | {"user": r.user_id} for r in RUNS.values()]}

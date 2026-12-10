@@ -119,7 +119,7 @@ const WoodyCode = (() => {
     box.querySelectorAll("button[data-d]").forEach((b) => {
       b.onclick = async () => {
         box.querySelectorAll("button").forEach((x) => { x.disabled = true; });
-        try { await Api.request("/permissions", { method: "POST", body: JSON.stringify({ action: "terminal", decision: b.dataset.d }) }); } catch (e) { note(e.userMessage || "Не удалось сохранить.", "err"); return; }
+        try { await Api.request("/permissions/terminal", { method: "PUT", body: JSON.stringify({ decision: b.dataset.d }) }); } catch (e) { note(e.userMessage || "Не удалось сохранить.", "err"); return; }
         if (b.dataset.d === "DENY") { box.querySelector(".cx-actions").innerHTML = '<span class="cx-muted">Запрещено. Проект можно скачать ZIP-файлом.</span>'; return; }
         box.querySelector(".cx-actions").innerHTML = '<span class="cx-muted">Разрешено — запускаю…</span>';
         then();
@@ -181,7 +181,7 @@ const WoodyCode = (() => {
   }
 
   // ---------------------------------------------------------------- ввод и команды
-  const HELP = ["`/run` — запустить проект и дать ссылку", "`/stop` — остановить", "`/logs` — показать логи", "`/test` — прогнать тесты", "`/deploy` — выложить в Railway (Ultra)",
+  const HELP = ["`/run` — запустить проект и дать ссылку", "`/stop` — остановить", "`/logs` — показать логи", "`/test` — прогнать тесты", "`/check` — проверить, что запуск работает", "`/deploy` — выложить в Railway (Ultra)",
     "`/sh <команда>` — команда в терминале проекта", "`/token <токен>` — токен Railway (`/token clear` — забыть)", "`/files` — файлы проекта", "`/new` — начать новый проект", "`/clear` — очистить экран",
     "Обычным текстом: «сделай…», «добавь…», «поменяй кнопку на синюю» — я доработаю проект и перезапущу."];
 
@@ -201,7 +201,7 @@ const WoodyCode = (() => {
         else { store.set("woody_railway_token", arg); note("Токен сохранён в этом браузере. Теперь /deploy выложит проект в твой аккаунт Railway.", "dim"); }
         return;
       }
-      if (["run", "stop", "logs", "deploy", "test"].includes(c)) return runJob({ text: "", action: c, railway_token: store.get("woody_railway_token") || undefined, ...extra });
+      if (["run", "stop", "logs", "deploy", "test", "check"].includes(c)) return runJob({ text: "", action: c, railway_token: store.get("woody_railway_token") || undefined, ...extra });
       if (c === "sh") { if (!arg) { note("Использование: /sh <команда>", "dim"); return; } return runJob({ text: "/sh " + arg, action: "sh" }); }
     }
     const payload = { text, new_project: newProject, run: $("cx-autorun").checked, railway_token: store.get("woody_railway_token") || undefined, ...extra };
@@ -212,7 +212,7 @@ const WoodyCode = (() => {
   ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; runBtn.disabled = busy || !ta.value.trim(); updateChips(); };
   ta.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); $("cp-form").requestSubmit(); } };
   $("cp-form").onsubmit = (e) => { e.preventDefault(); const t = ta.value; ta.value = ""; ta.style.height = "auto"; runBtn.disabled = true; updateChips(); submit(t); };
-  const CHIPS = [["/run", "Запустить"], ["/stop", "Стоп"], ["/logs", "Логи"], ["/test", "Тесты"], ["/deploy", "Railway"], ["/new", "Новый"]];
+  const CHIPS = [["/run", "Запустить"], ["/stop", "Стоп"], ["/logs", "Логи"], ["/test", "Тесты"], ["/check", "Чек"], ["/deploy", "Railway"], ["/new", "Новый"]];
   function updateChips() { $("cx-chips").classList.toggle("hidden", !!ta.value.trim() && !ta.value.startsWith("/")); }
   $("cx-chips").innerHTML = CHIPS.map((c) => `<button type="button" data-c="${c[0]}">${c[1]}</button>`).join("");
   $("cx-chips").querySelectorAll("button").forEach((b) => { b.onclick = () => submit(b.dataset.c); });

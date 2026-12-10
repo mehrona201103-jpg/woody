@@ -41,7 +41,7 @@ MAX_STEPS = 6
 MAX_TOOL_CHARS = 6000
 UA = "Mozilla/5.0 (compatible; WoodyJarvis/1.0)"
 CLIENT_ACTIONS = ("open_url", "copy_to_clipboard", "vibrate", "notify", "camera_on", "camera_off",
-                  "voice_mode", "set_theme", "new_chat", "share_invite")
+                  "voice_mode", "set_theme", "new_chat", "share_invite", "open_app")
 
 
 def code_enabled() -> bool:
@@ -429,6 +429,12 @@ async def t_device_action(ctx: Ctx, action: str, value: str = "") -> str:
             return "Нужна ссылка http(s)."
     if action == "set_theme" and value not in ("dark", "light", "neon"):
         return "Тема: dark, light или neon."
+    if action == "open_app":
+        from backend.core import devices
+        app = devices.find_app(value)
+        if app is None:
+            return "Такого приложения в моём списке нет. Могу открыть сайт ссылкой (open_url)."
+        value = devices.action_value(app)
     ctx.actions.append({"type": action, "value": value[:2000]})
     return "Команда отправлена на устройство хозяина (браузер выполнит её, если это разрешено в настройках)."
 

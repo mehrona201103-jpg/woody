@@ -26,7 +26,8 @@ from backend.core.ai_router import AIRouter, set_user_models
 from backend.core.brain import PENDING, Brain, load_emotion, split_tone
 from backend.core.billing import PLANS, FREE_LIMIT, RESET_HOURS, can_request, bump_usage, effective_plan, remaining_requests, current_limit
 from backend.core import codegen, agent as code_agent, jarvis, runner as code_runner
-from backend.core.admin_notify import notify_feedback, notify_payment, decide_payment, handle_update, setup_webhook, bot_token
+from backend.core import tgbots
+from backend.core.admin_notify import notify_paid, notify_feedback, notify_payment, decide_payment, handle_update, setup_webhook, bot_token
 from backend.core import admin_panel
 from backend.database.models import (Feedback, PaymentRequest, Referral, GroupRead, PushSubscription, TelegramBinding, UserAdminState,
                                      Broadcast, ChatShare, ChatInvite)
@@ -96,6 +97,15 @@ async def lifespan(_: FastAPI):
         logger.warning("Есть TELEGRAM_ADMIN_BOT_TOKEN, но нет PUBLIC_BASE_URL — бот не получит /start. Задай PUBLIC_BASE_URL=https://woodyai.up.railway.app")
     else:
         logger.warning("TELEGRAM_ADMIN_BOT_TOKEN не задан — админ-бот выключен")
+    login_tok = tgbots.login_token()
+    if login_tok and base:
+        if tgbots.separate():
+            asyncio.create_task(tgbots.set_webhook(login_tok, base.rstrip("/") + "/api/auth/tg/webhook"))
+            logger.info("Бот регистрации: webhook → %s/api/auth/tg/webhook", base.rstrip("/"))
+        else:
+            logger.warning("Отдельный бот регистрации не найден: вход идёт через админ-бота. Добавь второй токен в Variables (TELEGRAM_REGISTER_BOT_TOKEN).")
+    if code_runner.enabled():
+        await code_runner.can_drop()
     code_runner.harden()
     reaper = asyncio.create_task(code_runner.reaper())
     yield
@@ -103,7 +113,7 @@ async def lifespan(_: FastAPI):
     code_runner.stop_all()
 
 
-app = FastAPI(title="Woody", version="0.13.0", lifespan=lifespan)
+app = FastAPI(title="Woody", version="0.13.1", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -284,7 +294,8 @@ def _auth_http(exc: AuthError) -> HTTPException:
 
 
 def _tg_login_token() -> str:
-    return (os.getenv("TELEGRAM_LOGIN_BOT_TOKEN") or os.getenv("TELEGRAM_ADMIN_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("BOT_TOKEN") or "").strip()
+    """Токен бота РЕГИСТРАЦИИ (не админского): именно сюда Woody отправляет пользователей."""
+    return tgbots.login_token()
 
 
 class TelegramBody(BaseModel):
@@ -318,32 +329,120 @@ def auth_telegram(body: TelegramBody, db: Session = Depends(get_db)) -> dict:
     data = body.model_dump(exclude_none=True)
     if not _telegram_valid(data, token):
         raise HTTPException(401, {"code": "telegram_failed", "message": "Не удалось подтвердить вход через Telegram. Попробуй ещё раз."})
-    tg_id = str(body.id)
-    bind = db.scalar(select(TelegramBinding).where(TelegramBinding.telegram_id == tg_id))
-    created = False
-    if bind is not None and (user := db.get(User, bind.user_id)) is not None:
-        secret = new_session(db, user)
-    else:
-        name = " ".join(x for x in (body.first_name, body.last_name) if x) or body.username or "Друг"
-        owner = None
-        if body.referral_code:
-            owner = db.scalar(select(User).where(func.lower(User.referral_code) == body.referral_code.strip().lower()))
-        user, secret = create_user(db, name[:50], picture=(body.photo_url or None))
-        old = db.scalar(select(TelegramBinding).where(TelegramBinding.user_id == user.id))
-        if old is None:
-            db.add(TelegramBinding(user_id=user.id, telegram_id=tg_id, username=body.username, first_name=body.first_name)); db.commit()
-        created = True
-        if owner and owner.id != user.id:
-            user.referred_by = owner.id; db.add(Referral(owner_id=owner.id, invitee_id=user.id)); db.commit(); _apply_referral_reward(db, owner.id)
+    user, secret, created = _tg_login_user(db, {"id": body.id, "first_name": body.first_name, "last_name": body.last_name,
+                                                "username": body.username, "photo": body.photo_url}, body.referral_code)
     return {"session": secret, "name": user.name, "new": created}
 
 
+def _tg_login_user(db: Session, tg: dict, referral_code: str | None) -> tuple[User, str, bool]:
+    """Находит или создаёт пользователя по Telegram-аккаунту и открывает сессию."""
+    tg_id = str(tg["id"])
+    bind = db.scalar(select(TelegramBinding).where(TelegramBinding.telegram_id == tg_id))
+    if bind is not None and (user := db.get(User, bind.user_id)) is not None:
+        return user, new_session(db, user), False
+    name = " ".join(x for x in (tg.get("first_name"), tg.get("last_name")) if x) or tg.get("username") or "Друг"
+    owner = None
+    if referral_code:
+        owner = db.scalar(select(User).where(func.lower(User.referral_code) == referral_code.strip().lower()))
+    user, secret = create_user(db, name[:50], picture=(tg.get("photo") or None))
+    if bind is not None:       # привязка осталась от удалённого аккаунта — переносим на нового
+        bind.user_id = user.id
+        bind.username, bind.first_name = tg.get("username"), tg.get("first_name")
+        db.commit()
+    else:
+        old = db.scalar(select(TelegramBinding).where(TelegramBinding.user_id == user.id))
+        if old is None:
+            db.add(TelegramBinding(user_id=user.id, telegram_id=tg_id, username=tg.get("username"), first_name=tg.get("first_name")))
+            db.commit()
+    if owner and owner.id != user.id:
+        user.referred_by = owner.id
+        db.add(Referral(owner_id=owner.id, invitee_id=user.id))
+        db.commit()
+        _apply_referral_reward(db, owner.id)
+    return user, secret, True
+
+
+# ---- вход через бота: пользователь нажимает Start в боте регистрации, приложение само входит (без виджета и /setdomain)
+TG_LOGINS: dict[str, dict] = {}
+
+
+class TgStartBody(BaseModel):
+    referral_code: str | None = Field(default=None, max_length=24)
+
+
+@app.post("/api/auth/tg/start")
+async def tg_login_start(body: TgStartBody) -> dict:
+    import secrets as _sec
+    import time as _time
+    token = tgbots.login_token()
+    info = await tgbots.me(token) if token else {}
+    if not info.get("username"):
+        raise HTTPException(503, {"code": "telegram_off", "message": "Бот регистрации не настроен или токен неверный."})
+    now = _time.time()
+    for k in [k for k, v in TG_LOGINS.items() if now - v["t"] > 600]:
+        TG_LOGINS.pop(k, None)
+    if len(TG_LOGINS) > 5000:
+        raise HTTPException(429, {"code": "busy", "message": "Слишком много попыток входа, попробуй через минуту."})
+    code = _sec.token_urlsafe(12).replace("-", "a").replace("_", "b")
+    TG_LOGINS[code] = {"t": now, "tg": None, "ref": (body.referral_code or "").strip() or None}
+    return {"token": code, "bot": info["username"], "url": f"https://t.me/{info['username']}?start=login_{code}"}
+
+
+@app.get("/api/auth/tg/check")
+def tg_login_check(token: str, db: Session = Depends(get_db)) -> dict:
+    row = TG_LOGINS.get(token)
+    if row is None:
+        return {"status": "expired"}
+    if not row["tg"]:
+        return {"status": "pending"}
+    TG_LOGINS.pop(token, None)
+    user, secret, created = _tg_login_user(db, row["tg"], row["ref"])
+    return {"status": "ok", "session": secret, "name": user.name, "new": created}
+
+
+async def _tg_try_login_claim(data: dict, token: str) -> bool:
+    """Обрабатывает /start login_<код> от бота регистрации. True — апдейт обработан здесь."""
+    import re as _re
+    msg = data.get("message") or {}
+    text = str(msg.get("text") or "").strip()
+    frm = msg.get("from") or {}
+    chat = (msg.get("chat") or {}).get("id")
+    if not text.startswith("/start") or not frm.get("id") or not chat:
+        return False
+    m = _re.match(r"^/start(?:@\w+)?\s+login_([A-Za-z0-9]{8,40})$", text)
+    base = (settings.public_base_url or "").rstrip("/")
+    markup = {"inline_keyboard": [[{"text": "Открыть Woody", "url": base}]]} if base.startswith("https://") else None
+    if m and m.group(1) in TG_LOGINS:
+        TG_LOGINS[m.group(1)]["tg"] = {"id": frm["id"], "first_name": frm.get("first_name"), "last_name": frm.get("last_name"), "username": frm.get("username")}
+        await tgbots.send(token, chat, f"✅ {frm.get('first_name') or 'Готово'}, вход подтверждён! Вернись в приложение Woody — оно откроется само.", markup)
+        return True
+    if m:
+        await tgbots.send(token, chat, "Эта ссылка входа устарела. Вернись в Woody и нажми «Telegram» ещё раз.", markup)
+        return True
+    await tgbots.send(token, chat, "Привет! Я бот регистрации Woody 👋\nЧтобы войти, открой приложение и нажми «Войти через Telegram».", markup)
+    return True
+
+
+@app.post("/api/auth/tg/webhook")
+async def tg_login_webhook(request: Request) -> dict:
+    token = tgbots.login_token()
+    if not token or request.headers.get("x-telegram-bot-api-secret-token") != tgbots.secret_for(token):
+        raise HTTPException(403, {"detail": "forbidden"})
+    try:
+        data = await request.json()
+    except Exception:  # noqa: BLE001
+        return {"ok": True}
+    await _tg_try_login_claim(data, token)
+    return {"ok": True}
+
+
 @app.get("/api/auth/config")
-def auth_config() -> dict:
-    tok = _tg_login_token()
+async def auth_config() -> dict:
+    tok = tgbots.login_token()
+    info = await tgbots.me(tok) if tok else {}
     bot_id = tok.split(":", 1)[0] if ":" in tok and tok.split(":", 1)[0].isdigit() else None
     return {"google_client_id": settings.google_client_id or None, "telegram_bot_id": bot_id, "apple_client_id": (os.getenv("APPLE_CLIENT_ID") or "").strip() or None,
-            "telegram_bot": (os.getenv("TELEGRAM_BOT_USERNAME") or "").strip().lstrip("@") or None}
+            "telegram_bot": info.get("username") or (os.getenv("TELEGRAM_BOT_USERNAME") or "").strip().lstrip("@") or None}
 
 
 @app.post("/api/auth/register")
@@ -490,7 +589,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/version")
 def app_version() -> dict[str, str]:
-    return {"version": "0.13.0", "build": "2026-12-10-code"}
+    return {"version": "0.13.1", "build": "2026-12-10-brain"}
 
 
 # ------------------------------------------------------------------ веб-админка
@@ -660,7 +759,7 @@ async def admin_overview(request: Request, db: Session = Depends(get_db)) -> dic
     tg_total = cnt(TelegramBinding, ~TelegramBinding.telegram_id.like("pending-%"))
     brain = safe(lambda: Mind(db).stats(), {"total": 0, "from_ai": 0, "self_taught": 0})
     return {
-        "now": now.isoformat(), "version": "0.13.0",
+        "now": now.isoformat(), "version": "0.13.1",
         "cards": {"users": users_n, "online": online, "active_day": active_day, "new_today": cnt(User, User.created_at >= day0),
                   "messages_today": cnt(Conversation, Conversation.created_at >= day0), "messages_total": cnt(Conversation),
                   "pending_payments": pending, "feedback": cnt(Feedback), "telegram_users": tg_total,
@@ -816,6 +915,63 @@ def admin_broadcast(body: BroadcastBody, request: Request, db: Session = Depends
     db.add(row)
     db.commit()
     return {"id": row.id, "online": _online_count(db)}
+
+
+@app.get("/api/admin/panel/telegram")
+async def admin_telegram_roles(request: Request) -> dict:
+    """Какой бот за что отвечает + результат последней отправки админу."""
+    _admin_auth(request)
+    from backend.core import admin_notify
+    adm, log_t = tgbots.admin_token(), tgbots.login_token()
+    a, l = (await tgbots.me(adm) if adm else {}), (await tgbots.me(log_t) if log_t else {})
+    return {"admin": {"configured": bool(adm), "username": a.get("username"), "env": tgbots.source_name(adm), "chat_set": bool(os.getenv("TELEGRAM_ADMIN_CHAT_ID"))},
+            "login": {"configured": bool(log_t), "username": l.get("username"), "env": tgbots.source_name(log_t), "separate": tgbots.separate()},
+            "last_send": admin_notify.LAST_SEND, "public_base_url": settings.public_base_url or ""}
+
+
+@app.post("/api/admin/panel/telegram/test")
+async def admin_telegram_test(request: Request) -> dict:
+    """Тестовое сообщение админу через админ-бота: сразу видно, доходят ли уведомления об оплате."""
+    _admin_auth(request)
+    from backend.core import admin_notify
+    chat = admin_notify.admin_chat_id()
+    if not chat:
+        return {"ok": False, "error": "Не задан TELEGRAM_ADMIN_CHAT_ID"}
+    res = await admin_notify.tg_send("sendMessage", chat_id=chat, text="✅ Тест: уведомления Woody об оплате доходят до админа.")
+    return {"ok": bool(res.get("ok")), "error": "" if res.get("ok") else str(res.get("description") or admin_notify.LAST_SEND.get("error") or "ошибка")}
+
+
+@app.post("/api/admin/panel/telegram/webhooks")
+async def admin_telegram_webhooks(request: Request) -> dict:
+    _admin_auth(request)
+    base = (settings.public_base_url or "").rstrip("/")
+    if not base:
+        return {"ok": False, "error": "Нужен PUBLIC_BASE_URL"}
+    await setup_webhook(base)
+    out = {"admin": "ok"}
+    if tgbots.separate():
+        r = await tgbots.set_webhook(tgbots.login_token(), base + "/api/auth/tg/webhook")
+        out["login"] = "ok" if r.get("ok") else str(r.get("description"))
+    return {"ok": True, **out}
+
+
+@app.get("/api/admin/panel/code")
+async def admin_code_panel(request: Request) -> dict:
+    _admin_auth(request)
+    d = await code_runner.diagnose(full=False)
+    return d
+
+
+@app.post("/api/admin/panel/code/check")
+async def admin_code_check(request: Request) -> dict:
+    _admin_auth(request)
+    return await code_runner.diagnose(full=True)
+
+
+@app.post("/api/admin/panel/code/stop/{rid}")
+def admin_code_stop(rid: str, request: Request) -> dict:
+    _admin_auth(request)
+    return {"stopped": code_runner.stop(rid)}
 
 
 @app.get("/api/admin/panel/broadcasts")
@@ -998,6 +1154,7 @@ async def crypto_webhook(request: Request, db: Session = Depends(get_db)) -> dic
             target = db.get(User, req.user_id)
             if target: activate_plan(db, target, req.plan, req.period)
             db.commit()
+            if target: await notify_paid(target, req, "Crypto")
     return {"ok": True}
 
 
@@ -1166,6 +1323,9 @@ async def admin_telegram_webhook(request: Request, db: Session = Depends(get_db)
     except Exception:
         return {"ok": True}
     try:
+        if not tgbots.separate() and (data.get("message") or {}).get("text", "").startswith("/start login_"):
+            await _tg_try_login_claim(data, bot_token())
+            return {"ok": True}
         # Telegram Stars: pre-checkout must be answered quickly; successful_payment
         # is the authoritative confirmation (never trust a client redirect).
         pre = data.get("pre_checkout_query") or {}
@@ -1191,6 +1351,7 @@ async def admin_telegram_webhook(request: Request, db: Session = Depends(get_db)
                     row.decided_at = datetime.utcnow()
                     db.add(row); db.commit()
                     activate_plan(db, buyer, row.plan, row.period)
+                    await notify_paid(buyer, row, "Telegram Stars")
         if not paid:
             # Персональная привязка через одноразовый deep-link. Telegram ID берём только из update,
             # номер — только из contact, отправленного самим владельцем аккаунта.
@@ -1359,7 +1520,8 @@ async def _chat(body: ChatBody, user: User, db: Session, source: str = "text") -
         result = await brain.handle(user, body.text.strip(), source, chat.id, pro_mode=pro_mode, pro_persona=body.pro_persona, paid=paid, tz=body.tz)
         result["chat_id"] = chat.id
         result["ids"] = dict(brain.memory.last_ids)
-    bump_usage(db, user)
+    if (result.get("provider") or "") not in ("brain", "calc"):   # ответы из собственного мозга не тратят лимит
+        bump_usage(db, user)
     chat.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     if chat.title == "Новый чат":
         chat.title = body.text.strip().replace("\n", " ")[:40] or chat.title
@@ -1430,6 +1592,16 @@ async def woody_code(body: CodeBody, user: User = Depends(require_user), db: Ses
             "railway_token": (body.railway_token or "").strip() or None}
     asyncio.create_task(code_agent.run_agent(router, job, body.text.strip(), ws, EXPORT_DIR, body.new_project, count, opts))
     return {"job": jid}
+
+
+@app.get("/api/code/check")
+async def woody_code_check(user: User = Depends(require_user)) -> dict:
+    if effective_plan(user) not in ("pro", "ultra"):
+        raise HTTPException(403, {"code": "need_plan", "message": "Woody Code доступен на тарифах Pro и Ultra."})
+    d = await code_runner.diagnose(full=True)
+    d.pop("runs", None)
+    d.pop("events", None)
+    return d
 
 
 @app.get("/api/code/workspace")

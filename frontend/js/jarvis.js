@@ -57,6 +57,11 @@ const Jarvis = (() => {
       const w = window.open(v, "_blank", "noopener");
       if (!w && row) addLink(row, v);
     },
+    open_app: async (v, row) => {
+      let a; try { a = JSON.parse(v); } catch (_) { return; }
+      if (!(await can("apps", `Woody хочет открыть приложение «${a.label}» на этом устройстве.`))) { Chat.add("woody", `Открытие приложений запрещено. Разреши в Настройки → Разрешения.`); return; }
+      openApp(a, row);
+    },
     copy_to_clipboard: async (v) => { if (await can("clipboard", "Woody хочет скопировать текст в буфер обмена.")) { try { await navigator.clipboard.writeText(v); } catch (e) { console.error("[Jarvis clipboard]", e); } } },
     vibrate: async () => { if (navigator.vibrate) navigator.vibrate([180, 90, 180]); },
     notify: async (v) => { await showNotification(v || "Woody"); },
@@ -67,6 +72,28 @@ const Jarvis = (() => {
     new_chat: async () => { const b = $("nav-chat"); if (b) b.click(); },
     share_invite: async () => { if (Device.hooks.invite) Device.hooks.invite(); },
   };
+
+  /** Открывает приложение через deep link; если не получилось — запасная веб-страница. */
+  function openApp(a, row) {
+    const ua = navigator.userAgent, android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const fb = a.web || (a.pkg ? "https://play.google.com/store/apps/details?id=" + a.pkg : "");
+    let url = null;
+    if (android) {
+      if (a.pkg && a.scheme) url = `intent://${a.scheme === "https" ? "" : "app"}#Intent;scheme=${a.scheme};package=${a.pkg};${fb ? "S.browser_fallback_url=" + encodeURIComponent(fb) + ";" : ""}end`;
+      else if (a.pkg) url = `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${a.pkg};${fb ? "S.browser_fallback_url=" + encodeURIComponent(fb) + ";" : ""}end`;
+      else url = a.ios || a.web;       // tel:, sms:
+    } else if (ios) url = a.ios || a.web;
+    else url = a.desktop || a.web;
+    if (!url) { if (fb) window.open(fb, "_blank", "noopener"); return; }
+    const t0 = Date.now(); let left = false;
+    const mark = () => { left = true; };
+    window.addEventListener("blur", mark, { once: true }); document.addEventListener("visibilitychange", mark, { once: true });
+    if (/^https?:/i.test(url)) { const w = window.open(url, "_blank", "noopener"); if (!w && row) addLink(row, url); return; }
+    const link = document.createElement("a"); link.href = url; link.style.display = "none"; document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => {   // приложение не открылось (страница осталась на экране) — открываем сайт
+      if (!left && !document.hidden && Date.now() - t0 < 4000 && a.web) { const w = window.open(a.web, "_blank", "noopener"); if (!w && row) addLink(row, a.web); }
+    }, 1800);
+  }
 
   async function showNotification(text) {
     if (!("Notification" in window)) return false;

@@ -165,20 +165,38 @@ const Auth = (() => {
       document.head.appendChild(el);
     }));
   }
+  async function telegramBot_(btn, ref) {
+    // Вход через бота регистрации: открываем бота → нажать Start → приложение входит само
+    const w = window.open("", "_blank");
+    let r;
+    try { r = await Api.request("/auth/tg/start", { method: "POST", body: JSON.stringify({ referral_code: ref || null }) }); }
+    catch (e) { if (w) w.close(); throw e; }
+    if (w) w.location.href = r.url; else location.href = r.url;
+    setError("");
+    const hint = $("auth-error"); if (hint) { hint.textContent = "Открой Telegram (@" + r.bot + ") и нажми Start — вход выполнится сам…"; hint.classList.remove("hidden"); }
+    for (let i = 0; i < 150; i++) {
+      await new Promise((ok) => setTimeout(ok, 2000));
+      const st = await Api.request("/auth/tg/check?token=" + encodeURIComponent(r.token));
+      if (st.status === "ok") { setError(""); return finish(st); }
+      if (st.status === "expired") throw Object.assign(new Error("expired"), { userMessage: "Ссылка входа устарела. Нажми «Telegram» ещё раз." });
+    }
+    throw Object.assign(new Error("timeout"), { userMessage: "Не дождался подтверждения в Telegram. Попробуй ещё раз." });
+  }
   async function telegram_() {
     if (busy) return;
     setError("");
-    if (!cfg || !cfg.telegram_bot_id) return setError("Вход через Telegram не настроен: на сервере нет токена бота (BOT_TOKEN или TELEGRAM_BOT_TOKEN в Variables).");
+    if (!cfg || (!cfg.telegram_bot && !cfg.telegram_bot_id)) return setError("Вход через Telegram не настроен: на сервере нет токена бота регистрации (TELEGRAM_REGISTER_BOT_TOKEN в Variables).");
     const btn = $("telegram-btn"); setBusy(btn, true);
+    const ref = (new URLSearchParams(location.search).get("ref") || ($("auth-referral") ? $("auth-referral").value : "") || "").trim();
     try {
+      if (cfg.telegram_bot) return await telegramBot_(btn, ref);
       await loadTg();
       const data = await new Promise((resolve, reject) => {
         Telegram.Login.auth({ bot_id: cfg.telegram_bot_id, request_access: "write" }, (u) => (u ? resolve(u) : reject(new Error("popup_closed"))));
       });
-      const ref = (new URLSearchParams(location.search).get("ref") || ($("auth-referral") ? $("auth-referral").value : "") || "").trim();
       finish(await Api.request("/auth/telegram", { method: "POST", body: JSON.stringify({ ...data, referral_code: ref || null }) }));
     } catch (err) {
-      if (!/popup_closed/.test(err.message || "")) setError(err.userMessage || "Не удалось войти через Telegram. Проверь, что в BotFather выполнен /setdomain для этого сайта.");
+      if (!/popup_closed/.test(err.message || "")) setError(err.userMessage || "Не удалось войти через Telegram. Попробуй ещё раз.");
     } finally { setBusy(btn, false); }
   }
 
